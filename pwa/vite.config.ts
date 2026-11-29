@@ -21,6 +21,7 @@ export default defineConfig({
     server: {
       proxy: {
         "/api/v1/market/": "http://127.0.0.1:8000",
+        "/ai/forecast": "http://127.0.0.1:8000",
       },
     },
     plugins: [

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
   ArrowUpRight,
@@ -23,6 +23,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePwa } from "@/hooks/use-pwa";
+import { loadForecast, type ForecastResult } from "@/lib/forecast";
 import {
   buildMarketChartData,
   filterMarketObservations,
@@ -312,6 +313,7 @@ export function MarketDashboard() {
             </section>
           </>
         )}
+        <ForecastPanel key={currentMpn} mpn={currentMpn} isOnline={isOnline} />
       </main>
     </div>
   );
@@ -342,16 +344,95 @@ function FilterButton({
   );
 }
 
+function ForecastPanel({ mpn, isOnline }: { mpn: string; isOnline: boolean }) {
+  const [region, setRegion] = useState("VN");
+  const [days, setDays] = useState(7);
+  const [result, setResult] = useState<ForecastResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const pendingRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => () => pendingRequest.current?.abort(), []);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!isOnline || pendingRequest.current) return;
+
+    const controller = new AbortController();
+    pendingRequest.current = controller;
+    setResult(null);
+    setError("");
+    setLoading(true);
+    try {
+      const forecast = await loadForecast(mpn, region, days, controller.signal);
+      if (!controller.signal.aborted) setResult(forecast);
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        setError(cause instanceof Error ? cause.message : "Không tải được dự báo.");
+      }
+    } finally {
+      pendingRequest.current = null;
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }
+
+  return (
+    <section className="min-w-0 space-y-4 rounded-md border border-border bg-card p-4" aria-labelledby="forecast-heading">
+      <div>
+        <h2 id="forecast-heading" className="font-semibold">Dự báo giá</h2>
+        <p className="text-sm text-muted-foreground">Mã {mpn}</p>
+      </div>
+      <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
+        <label className="grid gap-1 text-sm">
+          Khu vực dự báo
+          <select value={region} disabled={loading} className="rounded-md border bg-background px-3 py-2"
+            onChange={(event) => { setRegion(event.target.value); setResult(null); setError(""); }}>
+            {REGIONS.map((option) => <option key={option}>{option}</option>)}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm">
+          Kỳ dự báo
+          <select value={days} disabled={loading} className="rounded-md border bg-background px-3 py-2"
+            onChange={(event) => { setDays(Number(event.target.value)); setResult(null); setError(""); }}>
+            {PERIODS.map((option) => <option key={option} value={option}>{option} ngày</option>)}
+          </select>
+        </label>
+        <Button type="submit" disabled={loading || !isOnline}>Xem dự báo</Button>
+      </form>
+      {!isOnline && <p role="status" className="text-sm">Cần kết nối mạng để tải dự báo.</p>}
+      {loading && <p role="status" className="text-sm">Đang tải dự báo…</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {result && (
+        <TrendChart
+          title={result.is_mock ? "Dự báo mô phỏng" : "Giá dự báo (USD)"}
+          subtitle={`${result.points.length} điểm dự báo${result.worker ? ` · Worker ${result.worker}` : ""}`}
+          icon={Activity}
+          metric="price_usd"
+          dashed
+          dataset={{
+            series: [{ id: "forecast", region, supplier: "Dự báo (USD)" }],
+            data: result.points.map((point) => ({ timestamp: point.date, forecast: point.price_usd })),
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
 function TrendChart({
   title,
   icon: Icon,
   metric,
   dataset,
+  subtitle = "Bản ghi cuối mỗi ngày UTC",
+  dashed = false,
 }: {
   title: string;
   icon: typeof Activity;
   metric: MarketMetric;
   dataset: { series: MarketSeries[]; data: MarketChartPoint[] };
+  subtitle?: string;
+  dashed?: boolean;
 }) {
   const isPrice = metric === "price_usd";
 
@@ -363,7 +444,7 @@ function TrendChart({
         </span>
         <div className="min-w-0">
           <h2 className="font-semibold">{title}</h2>
-          <p className="text-xs text-muted-foreground">Bản ghi cuối mỗi ngày UTC</p>
+          <p className="text-xs text-muted-foreground">{subtitle}</p>
         </div>
       </div>
 
@@ -440,7 +521,8 @@ function TrendChart({
                 type="monotone"
                 stroke={SERIES_COLORS[index % SERIES_COLORS.length]}
                 strokeWidth={2}
-                dot={false}
+                dot={dashed ? { r: 3 } : false}
+                {...(dashed ? { strokeDasharray: "6 4" } : {})}
                 activeDot={{ r: 4, strokeWidth: 0 }}
                 connectNulls={false}
                 isAnimationActive={false}
