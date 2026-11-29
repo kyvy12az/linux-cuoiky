@@ -1,0 +1,9 @@
+services:
+  api:
+    environment:
+      P4_WORKER_URL: http://mock-p4:8000
+      P3_WORKER_URL: http://mock-p3:8000
+  mock-p4: &mock
+    build: .
+    command: ["python", "-m", "uvicorn", "mock_worker:app", "--host", "0.0.0.0", "--port", "8000"]
+  mock-p3: *mock

@@ -6,8 +6,11 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from psycopg.rows import dict_row
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from ai_gateway import router as ai_router
+
 
 app = FastAPI(title="Node 5 – Market API", version="0.1.0")
+app.include_router(ai_router)
 Region = Literal["US", "EU", "CN", "JP", "VN"]
 Price = Annotated[Decimal, Field(ge=0, allow_inf_nan=False)]
 

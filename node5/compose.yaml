@@ -1,6 +1,7 @@
 services:
   db:
     image: timescale/timescaledb:latest-pg18
+    restart: unless-stopped
     environment:
       POSTGRES_DB: market
       PGDATA: /pgdata
@@ -16,8 +17,11 @@ services:
       retries: 20
   api:
     build: .
+    restart: unless-stopped
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      P4_WORKER_URL: ${P4_WORKER_URL:-}
+      P3_WORKER_URL: ${P3_WORKER_URL:-}
     depends_on:
       db:
         condition: service_healthy
