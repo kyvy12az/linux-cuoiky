@@ -1,0 +1,3 @@
+- [ ] Build the Vietnamese market dashboard with shared mock/API data handling, filters, charts, and focused behavior tests.
+- [ ] Add installable PWA metadata, icons, offline handling, install guidance, and preview-safe worker registration.
+- [ ] Document local/API setup and verify dashboard interactions, mobile layout, and production PWA output.

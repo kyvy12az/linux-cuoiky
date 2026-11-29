@@ -1,0 +1,72 @@
+# Node 5 — Tích hợp collector P1/P2
+
+P1 và P2 gửi từng bản ghi giá và tồn kho đến Node 5 qua Tailscale. Dùng địa chỉ do P5 cung cấp thay cho `<IP_TAILSCALE_NODE_5>`. P5 có thể lấy địa chỉ này bằng `tailscale ip -4` trên Ubuntu VM #5.
+
+| Mục đích | API |
+| --- | --- |
+| Kiểm tra API và kết nối database | `GET /health` |
+| Gửi một bản ghi giá và tồn kho | `POST /api/v1/ingest/market` |
+| Đọc lịch sử theo mã linh kiện | `GET /api/v1/market/{mpn}/history?limit=100` |
+| Thử gọi API bằng Swagger | `GET /docs` |
+| Lấy đặc tả OpenAPI từ dịch vụ | `GET /openapi.json` |
+
+## JSON mẫu
+
+Hai ví dụ dùng dữ liệu giả lập cho cùng mã `LM2596S-ADJ`. Gửi mỗi JSON bằng một yêu cầu riêng với header `Content-Type: application/json`.
+
+### P1 — Nhà cung cấp quốc tế
+
+```json
+{
+  "mpn": "LM2596S-ADJ",
+  "supplier": "Demo US",
+  "region": "US",
+  "price_original": "1.25",
+  "currency": "USD",
+  "price_usd": "1.25",
+  "stock_qty": 120,
+  "collected_at": "2026-11-29T09:00:00Z"
+}
+```
+
+### P2 — Cửa hàng Việt Nam
+
+```json
+{
+  "mpn": "LM2596S-ADJ",
+  "supplier": "Demo VN",
+  "region": "VN",
+  "price_original": "32000",
+  "currency": "VND",
+  "price_usd": "1.28",
+  "stock_qty": 75,
+  "collected_at": "2026-11-29T09:00:00Z"
+}
+```
+
+- Cả tám trường đều bắt buộc. Bản hiện tại trả `422` nếu gửi thêm trường ngoài schema, kể cả `country_code`, `lead_time_days` hoặc `lifecycle_status`.
+- `region` nhận `US`, `EU`, `CN`, `JP` hoặc `VN`. `currency` dùng mã ba chữ cái viết hoa.
+- Nên gửi giá dưới dạng chuỗi thập phân. Collector tự quy đổi `price_usd` sang USD. `stock_qty` là số nguyên không âm và `collected_at` phải có múi giờ, ví dụ hậu tố `Z`.
+- API trả `200` kèm bản ghi đã lưu. Nếu gửi lại cùng `mpn`, `supplier`, `region`, `currency` và `collected_at`, API cập nhật giá và tồn kho của bản ghi đó. Một lần thu thập mới dùng thời điểm thu thập mới.
+
+## OpenAPI và cách kiểm tra
+
+Dùng [openapi.json](./openapi.json) để nhập đặc tả vào Postman hoặc xem schema offline. Khi tích hợp với VM đã triển khai, lấy bản đang phục vụ từ chính Node 5.
+
+```bash
+BASE_URL='http://<IP_TAILSCALE_NODE_5>:8000'
+curl -fsS "$BASE_URL/openapi.json" -o openapi.json
+curl -fsS "$BASE_URL/health"
+```
+
+Lưu một JSON mẫu ở trên thành `market-sample.json`, sau đó gửi và đọc lại lịch sử.
+
+```bash
+curl -fsS -X POST "$BASE_URL/api/v1/ingest/market" \
+  -H 'Content-Type: application/json' \
+  --data-binary @market-sample.json
+
+curl -fsS "$BASE_URL/api/v1/market/LM2596S-ADJ/history?limit=10"
+```
+
+Mỗi lần nhóm đổi schema, cập nhật README và xuất lại `openapi.json` từ phiên bản Node 5 tương ứng.

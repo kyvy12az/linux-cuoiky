@@ -1,0 +1,570 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  Activity,
+  ArrowUpRight,
+  Cpu,
+  Database,
+  Download,
+  LoaderCircle,
+  Package,
+  Search,
+  WifiOff,
+} from "lucide-react";
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { usePwa } from "@/hooks/use-pwa";
+import {
+  buildMarketChartData,
+  filterMarketObservations,
+  IS_MOCK_MODE,
+  latestSupplierObservations,
+  loadMarketHistory,
+  REGIONS,
+  type MarketChartPoint,
+  type MarketMetric,
+  type MarketObservation,
+  type MarketSeries,
+} from "@/lib/market-data";
+
+const DEFAULT_MPN = "LM2596S-ADJ";
+const PERIODS = [7, 14, 30] as const;
+const SERIES_COLORS = [
+  "var(--chart-1)",
+  "var(--chart-2)",
+  "var(--chart-3)",
+  "var(--chart-4)",
+  "var(--chart-5)",
+  "var(--chart-6)",
+] as const;
+
+type LoadState = "loading" | "ready" | "error";
+
+export function MarketDashboard() {
+  const [draftMpn, setDraftMpn] = useState(DEFAULT_MPN);
+  const [currentMpn, setCurrentMpn] = useState(DEFAULT_MPN);
+  const [region, setRegion] = useState("ALL");
+  const [days, setDays] = useState<number>(7);
+  const [observations, setObservations] = useState<MarketObservation[]>([]);
+  const [loadState, setLoadState] = useState<LoadState>("loading");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
+  const { isOnline, canInstall, showIosInstructions, installApp } = usePwa();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoadState("loading");
+    setErrorMessage("");
+
+    void loadMarketHistory(currentMpn, { signal: controller.signal })
+      .then((history) => {
+        if (controller.signal.aborted) return;
+        setObservations(history);
+        setLoadState("ready");
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setObservations([]);
+        setErrorMessage(
+          error instanceof Error ? error.message : "Không thể tải dữ liệu linh kiện.",
+        );
+        setLoadState("error");
+      });
+
+    return () => controller.abort();
+  }, [currentMpn, retryCount]);
+
+  const filteredObservations = useMemo(
+    () => filterMarketObservations(observations, { region, days, useMock: IS_MOCK_MODE }),
+    [observations, region, days],
+  );
+  const latestRows = useMemo(
+    () => latestSupplierObservations(filteredObservations),
+    [filteredObservations],
+  );
+  const priceChart = useMemo(
+    () => buildMarketChartData(filteredObservations, "price_usd"),
+    [filteredObservations],
+  );
+  const stockChart = useMemo(
+    () => buildMarketChartData(filteredObservations, "stock_qty"),
+    [filteredObservations],
+  );
+
+  function submitSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const normalizedMpn = draftMpn.trim().toUpperCase();
+    if (!normalizedMpn) return;
+    setDraftMpn(normalizedMpn);
+    setCurrentMpn(normalizedMpn);
+  }
+
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="border-b border-border bg-card">
+        <div className="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="grid size-10 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
+              <Cpu aria-hidden="true" className="size-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold">Giám sát linh kiện</p>
+              <p className="truncate text-xs text-muted-foreground">
+                Nguồn cung · Giá thị trường · Tồn kho
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {IS_MOCK_MODE && (
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-accent px-2.5 py-1.5 text-xs font-semibold text-accent-foreground">
+                <Database aria-hidden="true" className="size-3.5" />
+                Dữ liệu mô phỏng
+              </span>
+            )}
+            {!isOnline && (
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-destructive/10 px-2.5 py-1.5 text-xs font-semibold text-destructive">
+                <WifiOff aria-hidden="true" className="size-3.5" />
+                Đang ngoại tuyến
+              </span>
+            )}
+            {canInstall && (
+              <Button type="button" size="sm" onClick={() => void installApp()}>
+                <Download aria-hidden="true" />
+                Cài ứng dụng
+              </Button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-screen-2xl space-y-5 px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
+        <section className="grid gap-4 border-b border-border pb-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,460px)] lg:items-end">
+          <div>
+            <p className="mb-1 text-xs font-semibold uppercase text-primary">Thị trường linh kiện</p>
+            <h1 className="text-2xl font-bold">Theo dõi linh kiện</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              So sánh biến động giá và khả năng cung ứng theo khu vực.
+            </p>
+          </div>
+
+          <form onSubmit={submitSearch} className="flex min-w-0 gap-2" role="search">
+            <label htmlFor="mpn" className="sr-only">
+              Tra cứu mã MPN
+            </label>
+            <Input
+              id="mpn"
+              aria-label="Mã MPN"
+              value={draftMpn}
+              onChange={(event) => setDraftMpn(event.target.value)}
+              placeholder="Nhập mã MPN"
+              autoComplete="off"
+              className="h-10 min-w-0 font-mono uppercase"
+            />
+            <Button type="submit" className="h-10 shrink-0 px-3 sm:px-4">
+              <Search aria-hidden="true" />
+              <span className="hidden sm:inline">Tra cứu</span>
+              <span className="sr-only sm:hidden">Tra cứu</span>
+            </Button>
+          </form>
+        </section>
+
+        <section className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+          <fieldset className="min-w-0">
+            <legend className="mb-2 text-xs font-semibold text-muted-foreground">Khu vực</legend>
+            <div className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap" role="group" aria-label="Lọc khu vực">
+              <FilterButton value="ALL" selected={region === "ALL"} onSelect={setRegion}>
+                Tất cả
+              </FilterButton>
+              {REGIONS.map((item) => (
+                <FilterButton key={item} value={item} selected={region === item} onSelect={setRegion}>
+                  {item}
+                </FilterButton>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="shrink-0">
+            <legend className="mb-2 text-xs font-semibold text-muted-foreground">Khoảng thời gian</legend>
+            <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Lọc khoảng thời gian">
+              {PERIODS.map((period) => (
+                <Button
+                  key={period}
+                  type="button"
+                  size="sm"
+                  variant={days === period ? "secondary" : "outline"}
+                  aria-pressed={days === period}
+                  onClick={() => setDays(period)}
+                >
+                  {period} ngày
+                </Button>
+              ))}
+            </div>
+          </fieldset>
+        </section>
+
+        {showIosInstructions && (
+          <p className="rounded-md border border-border bg-muted px-3 py-2 text-sm text-muted-foreground">
+            Trên iPhone: chạm <span className="font-semibold text-foreground">Chia sẻ</span> →{" "}
+            <span className="font-semibold text-foreground">Thêm vào màn hình chính</span>.
+          </p>
+        )}
+
+        {!isOnline && !IS_MOCK_MODE && (
+          <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm text-destructive">
+            <WifiOff aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            <p>
+              {filteredObservations.length > 0
+                ? "Đang hiển thị dữ liệu đã tải trước đó; không thể tải dữ liệu mới khi ngoại tuyến."
+                : "Không thể tải dữ liệu mới khi ngoại tuyến."}
+            </p>
+          </div>
+        )}
+
+        {loadState === "error" ? (
+          <section className="flex flex-col gap-3 rounded-md border border-destructive/30 bg-destructive/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <WifiOff aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-destructive" />
+              <div>
+                <h2 className="font-semibold">Không thể kết nối</h2>
+                <p className="mt-1 text-sm text-muted-foreground">{errorMessage}</p>
+              </div>
+            </div>
+            <Button type="button" variant="outline" onClick={() => setRetryCount((count) => count + 1)}>
+              Thử lại
+            </Button>
+          </section>
+        ) : loadState === "loading" ? (
+          <section
+            className="flex min-h-44 items-center justify-center gap-2 rounded-md border border-border bg-card text-sm text-muted-foreground"
+            aria-live="polite"
+          >
+            <LoaderCircle aria-hidden="true" className="size-4 animate-spin" />
+            Đang tải dữ liệu…
+          </section>
+        ) : filteredObservations.length === 0 ? (
+          <section className="flex min-h-44 flex-col items-center justify-center rounded-md border border-dashed border-border bg-card px-4 text-center">
+            <Search aria-hidden="true" className="mb-2 size-5 text-muted-foreground" />
+            <h2 className="font-semibold">Không có dữ liệu phù hợp</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Không tìm thấy bản ghi cho {currentMpn} với bộ lọc hiện tại.
+            </p>
+          </section>
+        ) : (
+          <>
+            <section className="grid min-w-0 gap-4 lg:grid-cols-2" aria-label="Biểu đồ lịch sử">
+              <TrendChart
+                title="Giá theo thời gian (USD)"
+                icon={Activity}
+                metric="price_usd"
+                dataset={priceChart}
+              />
+              <TrendChart
+                title="Tồn kho theo thời gian"
+                icon={Package}
+                metric="stock_qty"
+                dataset={stockChart}
+              />
+            </section>
+
+            <section className="min-w-0 rounded-md border border-border bg-card" aria-labelledby="latest-heading">
+              <div className="flex flex-wrap items-end justify-between gap-2 border-b border-border px-4 py-3">
+                <div>
+                  <h2 id="latest-heading" className="font-semibold">
+                    Bản ghi mới nhất theo nhà cung cấp
+                  </h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Mã <span className="font-mono text-foreground">{currentMpn}</span>
+                  </p>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {latestRows.length} nhà cung cấp · {filteredObservations.length} bản ghi
+                </p>
+              </div>
+              <LatestSuppliers rows={latestRows} />
+            </section>
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function FilterButton({
+  value,
+  selected,
+  onSelect,
+  children,
+}: {
+  value: string;
+  selected: boolean;
+  onSelect: (value: string) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant={selected ? "default" : "outline"}
+      aria-pressed={selected}
+      onClick={() => onSelect(value)}
+      className="min-w-12"
+    >
+      {children}
+    </Button>
+  );
+}
+
+function TrendChart({
+  title,
+  icon: Icon,
+  metric,
+  dataset,
+}: {
+  title: string;
+  icon: typeof Activity;
+  metric: MarketMetric;
+  dataset: { series: MarketSeries[]; data: MarketChartPoint[] };
+}) {
+  const isPrice = metric === "price_usd";
+
+  return (
+    <article className="min-w-0 rounded-md border border-border bg-card p-3 sm:p-4">
+      <div className="mb-2 flex items-center gap-2">
+        <span className="grid size-8 shrink-0 place-items-center rounded-md bg-secondary text-secondary-foreground">
+          <Icon aria-hidden="true" className="size-4" />
+        </span>
+        <div className="min-w-0">
+          <h2 className="font-semibold">{title}</h2>
+          <p className="text-xs text-muted-foreground">Bản ghi cuối mỗi ngày UTC</p>
+        </div>
+      </div>
+
+      <div className="h-56 w-full min-w-0 sm:h-64">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={dataset.data} margin={{ top: 10, right: 8, left: -18, bottom: 0 }}>
+            <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 5" />
+            <XAxis
+              dataKey="timestamp"
+              tickFormatter={formatShortDate}
+              tick={{ fill: "var(--muted-foreground)" }}
+              tickLine={false}
+              axisLine={false}
+              minTickGap={18}
+            />
+            <YAxis
+              width={44}
+              tickFormatter={(value: number) =>
+                isPrice ? Number(value).toFixed(2) : new Intl.NumberFormat("vi-VN").format(value)
+              }
+              tick={{ fill: "var(--muted-foreground)" }}
+              tickLine={false}
+              axisLine={false}
+              domain={isPrice ? ["auto", "auto"] : [0, "auto"]}
+            />
+            <Tooltip
+              cursor={{ stroke: "var(--border)", strokeDasharray: "4 4" }}
+              content={({ active, payload, label }) => {
+                if (!active || !payload?.length) return null;
+                const timestamp = typeof label === "string" ? label : String(label ?? "");
+                const values = payload.filter((entry) => typeof entry.value === "number");
+                if (values.length === 0) return null;
+
+                return (
+                  <div className="max-w-64 rounded-md border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-lg">
+                    <p className="mb-2 font-semibold">{formatShortDate(timestamp)} (UTC)</p>
+                    <div className="space-y-1.5">
+                      {values.map((entry) => {
+                        const color = typeof entry.color === "string" ? entry.color : "var(--primary)";
+                        const value = Number(entry.value);
+                        return (
+                          <div
+                            key={`${String(entry.dataKey)}-${String(entry.name)}`}
+                            className="flex items-center justify-between gap-3"
+                          >
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <svg aria-hidden="true" viewBox="0 0 8 8" className="size-2 shrink-0">
+                                <circle cx="4" cy="4" r="4" fill={color} />
+                              </svg>
+                              <span className="truncate">{String(entry.name ?? "")}</span>
+                            </span>
+                            <span className="shrink-0 font-semibold tabular-nums">
+                              {isPrice ? formatCurrency(String(value), "USD") : formatNumber(value)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              }}
+            />
+            {dataset.series.map((item, index) => (
+              <Line
+                key={item.id}
+                name={`${item.region} · ${item.supplier}`}
+                dataKey={item.id}
+                type="monotone"
+                stroke={SERIES_COLORS[index % SERIES_COLORS.length]}
+                strokeWidth={2}
+                dot={false}
+                activeDot={{ r: 4, strokeWidth: 0 }}
+                connectNulls={false}
+                isAnimationActive={false}
+              />
+            ))}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+
+      <div className="mt-1 flex max-h-14 flex-wrap gap-x-3 gap-y-1 overflow-y-auto border-t border-border pt-2">
+        {dataset.series.map((item, index) => (
+          <span key={item.id} className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <svg aria-hidden="true" viewBox="0 0 8 8" className="size-2 shrink-0">
+              <circle cx="4" cy="4" r="4" fill={SERIES_COLORS[index % SERIES_COLORS.length]} />
+            </svg>
+            <span className="truncate">{item.region} · {item.supplier}</span>
+          </span>
+        ))}
+      </div>
+    </article>
+  );
+}
+
+function LatestSuppliers({ rows }: { rows: MarketObservation[] }) {
+  return (
+    <>
+      <div className="hidden overflow-x-auto md:block">
+        <table className="w-full table-fixed text-left text-sm">
+          <thead className="bg-muted text-xs text-muted-foreground">
+            <tr>
+              <th className="w-[22%] px-4 py-2.5 font-semibold">Nhà cung cấp</th>
+              <th className="w-[11%] px-3 py-2.5 font-semibold">Khu vực</th>
+              <th className="w-[18%] px-3 py-2.5 font-semibold">Giá gốc</th>
+              <th className="w-[15%] px-3 py-2.5 font-semibold">Giá USD</th>
+              <th className="w-[14%] px-3 py-2.5 font-semibold">Tồn kho</th>
+              <th className="w-[20%] px-3 py-2.5 font-semibold">Cập nhật</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={`${row.region}-${row.supplier}`} className="border-t border-border">
+                <td className="truncate px-4 py-3 font-medium">{row.supplier}</td>
+                <td className="px-3 py-3">
+                  <span className="rounded-md bg-secondary px-2 py-1 text-xs font-semibold text-secondary-foreground">
+                    {row.region}
+                  </span>
+                </td>
+                <td className="truncate px-3 py-3 tabular-nums">
+                  {formatCurrency(row.price_original, row.currency)}
+                </td>
+                <td className="truncate px-3 py-3 font-semibold tabular-nums">
+                  {formatCurrency(row.price_usd, "USD")}
+                </td>
+                <td className="px-3 py-3 tabular-nums">
+                  <StockValue quantity={row.stock_qty} />
+                </td>
+                <td className="px-3 py-3 text-xs text-muted-foreground">
+                  <time dateTime={row.collected_at}>{formatDateTime(row.collected_at)}</time>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="divide-y divide-border md:hidden">
+        {rows.map((row) => (
+          <article key={`${row.region}-${row.supplier}`} className="px-4 py-3.5">
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="truncate font-semibold">{row.supplier}</h3>
+                <span className="mt-1 inline-block rounded-md bg-secondary px-2 py-0.5 text-xs font-semibold text-secondary-foreground">
+                  {row.region}
+                </span>
+              </div>
+              <div className="shrink-0 text-right">
+                <p className="text-[11px] text-muted-foreground">Giá USD</p>
+                <p className="font-semibold tabular-nums">{formatCurrency(row.price_usd, "USD")}</p>
+              </div>
+            </div>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
+              <div>
+                <dt className="text-xs text-muted-foreground">Giá gốc</dt>
+                <dd className="mt-0.5 truncate tabular-nums">{formatCurrency(row.price_original, row.currency)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Tồn kho</dt>
+                <dd className="mt-0.5"><StockValue quantity={row.stock_qty} /></dd>
+              </div>
+              <div className="col-span-2">
+                <dt className="text-xs text-muted-foreground">Cập nhật</dt>
+                <dd className="mt-0.5 text-xs text-muted-foreground">
+                  <time dateTime={row.collected_at}>{formatDateTime(row.collected_at)}</time>
+                </dd>
+              </div>
+            </dl>
+          </article>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function StockValue({ quantity }: { quantity: number }) {
+  return quantity === 0 ? (
+    <span className="font-semibold text-destructive">Hết hàng</span>
+  ) : (
+    <span>{formatNumber(quantity)}</span>
+  );
+}
+
+function formatCurrency(value: string, currency: string) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return `${value} ${currency}`;
+
+  try {
+    return new Intl.NumberFormat("vi-VN", {
+      style: "currency",
+      currency,
+      maximumFractionDigits: currency === "VND" ? 0 : 3,
+    }).format(amount);
+  } catch {
+    return `${value} ${currency}`;
+  }
+}
+
+function formatNumber(value: number) {
+  return new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 }).format(value);
+}
+
+function formatShortDate(value: string) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return value;
+  return new Intl.DateTimeFormat("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+function formatDateTime(value: string) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return value;
+  return new Intl.DateTimeFormat("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).format(date);
+}
