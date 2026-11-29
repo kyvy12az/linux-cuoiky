@@ -38,6 +38,14 @@ import {
 
 const DEFAULT_MPN = "LM2596S-ADJ";
 const PERIODS = [7, 14, 30] as const;
+const PRICE_TICK_FORMAT = new Intl.NumberFormat("vi-VN", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+});
+const LARGE_TICK_FORMAT = new Intl.NumberFormat("vi-VN", {
+  notation: "compact",
+  maximumFractionDigits: 2,
+});
 const SERIES_COLORS = [
   "var(--chart-1)",
   "var(--chart-2)",
@@ -361,7 +369,7 @@ function TrendChart({
 
       <div className="h-56 w-full min-w-0 sm:h-64">
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={dataset.data} margin={{ top: 10, right: 8, left: -18, bottom: 0 }}>
+          <LineChart data={dataset.data} margin={{ top: 10, right: 8, left: 4, bottom: 0 }}>
             <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 5" />
             <XAxis
               dataKey="timestamp"
@@ -372,9 +380,15 @@ function TrendChart({
               minTickGap={18}
             />
             <YAxis
-              width={44}
+              width={64}
+              tickMargin={6}
+              allowDecimals={isPrice}
               tickFormatter={(value: number) =>
-                isPrice ? Number(value).toFixed(2) : new Intl.NumberFormat("vi-VN").format(value)
+                Math.abs(value) >= 10000
+                  ? LARGE_TICK_FORMAT.format(value)
+                  : isPrice
+                    ? PRICE_TICK_FORMAT.format(value)
+                    : formatNumber(value)
               }
               tick={{ fill: "var(--muted-foreground)" }}
               tickLine={false}
