@@ -54,6 +54,7 @@ export function MarketDashboard() {
   const [currentMpn, setCurrentMpn] = useState(DEFAULT_MPN);
   const [region, setRegion] = useState("ALL");
   const [days, setDays] = useState<number>(7);
+  const [showHistory, setShowHistory] = useState(false);
   const [observations, setObservations] = useState<MarketObservation[]>([]);
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [errorMessage, setErrorMessage] = useState("");
@@ -91,6 +92,7 @@ export function MarketDashboard() {
     () => latestSupplierObservations(filteredObservations),
     [filteredObservations],
   );
+  const visibleRows = showHistory ? [...filteredObservations].reverse() : latestRows;
   const priceChart = useMemo(
     () => buildMarketChartData(filteredObservations, "price_usd"),
     [filteredObservations],
@@ -279,17 +281,26 @@ export function MarketDashboard() {
               <div className="flex flex-wrap items-end justify-between gap-2 border-b border-border px-4 py-3">
                 <div>
                   <h2 id="latest-heading" className="font-semibold">
-                    Bản ghi mới nhất theo nhà cung cấp
+                    {showHistory ? "Lịch sử giá và tồn kho" : "Bản ghi mới nhất theo nhà cung cấp"}
                   </h2>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     Mã <span className="font-mono text-foreground">{currentMpn}</span>
                   </p>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  {latestRows.length} nhà cung cấp · {filteredObservations.length} bản ghi
-                </p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <p className="text-xs text-muted-foreground">
+                    Hiển thị {visibleRows.length}/{filteredObservations.length} bản ghi
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowHistory(!showHistory)}
+                    className="rounded-md border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted"
+                  >
+                    {showHistory ? "Chỉ xem mới nhất" : "Xem toàn bộ lịch sử"}
+                  </button>
+                </div>
               </div>
-              <LatestSuppliers rows={latestRows} />
+              <ObservationTable rows={visibleRows} />
             </section>
           </>
         )}
@@ -439,7 +450,7 @@ function TrendChart({
   );
 }
 
-function LatestSuppliers({ rows }: { rows: MarketObservation[] }) {
+function ObservationTable({ rows }: { rows: MarketObservation[] }) {
   return (
     <>
       <div className="hidden overflow-x-auto md:block">
@@ -456,7 +467,7 @@ function LatestSuppliers({ rows }: { rows: MarketObservation[] }) {
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={`${row.region}-${row.supplier}`} className="border-t border-border">
+              <tr key={observationKey(row)} className="border-t border-border">
                 <td className="truncate px-4 py-3 font-medium">{row.supplier}</td>
                 <td className="px-3 py-3">
                   <span className="rounded-md bg-secondary px-2 py-1 text-xs font-semibold text-secondary-foreground">
@@ -483,7 +494,7 @@ function LatestSuppliers({ rows }: { rows: MarketObservation[] }) {
 
       <div className="divide-y divide-border md:hidden">
         {rows.map((row) => (
-          <article key={`${row.region}-${row.supplier}`} className="px-4 py-3.5">
+          <article key={observationKey(row)} className="px-4 py-3.5">
             <div className="mb-3 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="truncate font-semibold">{row.supplier}</h3>
@@ -517,6 +528,10 @@ function LatestSuppliers({ rows }: { rows: MarketObservation[] }) {
       </div>
     </>
   );
+}
+
+function observationKey(row: MarketObservation) {
+  return JSON.stringify([row.mpn, row.region, row.supplier, row.currency, row.collected_at]);
 }
 
 function StockValue({ quantity }: { quantity: number }) {
