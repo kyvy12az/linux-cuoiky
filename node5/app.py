@@ -1,0 +1,84 @@
+from decimal import Decimal
+from typing import Annotated, Literal
+
+import psycopg
+from fastapi import Depends, FastAPI, HTTPException, Query
+from psycopg.rows import dict_row
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+
+app = FastAPI(title="Node 5 – Market API", version="0.1.0")
+Region = Literal["US", "EU", "CN", "JP", "VN"]
+Price = Annotated[Decimal, Field(ge=0, allow_inf_nan=False)]
+
+
+class MarketObservation(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    mpn: str = Field(min_length=1, max_length=128, examples=["LM2596S-ADJ"])
+    supplier: str = Field(min_length=1, max_length=128, examples=["Demo US"])
+    region: Region = Field(examples=["US"])
+    price_original: Price = Field(examples=["1.25"])
+    currency: str = Field(pattern=r"^[A-Z]{3}$", examples=["USD"])
+    price_usd: Price = Field(examples=["1.25"])
+    stock_qty: int = Field(ge=0, le=2147483647, examples=[120])
+    collected_at: AwareDatetime = Field(examples=["2026-11-29T09:00:00Z"])
+
+
+def database():
+    try:
+        with psycopg.connect(
+            host="db", dbname="market", user="market", connect_timeout=3, row_factory=dict_row
+        ) as connection:
+            yield connection
+    except psycopg.OperationalError as exc:
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+
+
+Database = Annotated[psycopg.Connection, Depends(database)]
+
+
+@app.get("/health")
+def health(db: Database):
+    db.execute("SELECT 1 FROM price_stock_timeseries LIMIT 1")
+    return {"status": "ok", "database": "ok"}
+
+
+@app.post("/api/v1/ingest/market", response_model=MarketObservation)
+def ingest_market(observation: MarketObservation, db: Database):
+    values = observation.model_dump()
+    values["mpn"] = observation.mpn.upper()
+    row = db.execute(
+        """
+        INSERT INTO price_stock_timeseries
+            (mpn, supplier, region, price_original, currency, price_usd, stock_qty, collected_at)
+        VALUES (%(mpn)s, %(supplier)s, %(region)s, %(price_original)s,
+                %(currency)s, %(price_usd)s, %(stock_qty)s, %(collected_at)s)
+        ON CONFLICT (mpn, collected_at, supplier, region, currency) DO UPDATE
+        SET price_original = EXCLUDED.price_original,
+            price_usd = EXCLUDED.price_usd,
+            stock_qty = EXCLUDED.stock_qty
+        RETURNING mpn, supplier, region, price_original, currency, price_usd, stock_qty, collected_at
+        """,
+        values,
+    ).fetchone()
+    db.commit()
+    return row
+
+
+@app.get("/api/v1/market/{mpn}/history", response_model=list[MarketObservation])
+def market_history(
+    mpn: str,
+    db: Database,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+):
+    return db.execute(
+        """
+        SELECT mpn, supplier, region, price_original, currency, price_usd, stock_qty, collected_at
+        FROM price_stock_timeseries
+        WHERE mpn = %s
+        ORDER BY collected_at DESC, supplier, region, currency
+        LIMIT %s
+        """,
+        (mpn.strip().upper(), limit),
+    ).fetchall()
