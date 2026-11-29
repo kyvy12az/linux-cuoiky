@@ -2,10 +2,16 @@ import re
 
 from fastapi import FastAPI
 
-from ai_gateway import MapMpnRequest, MapMpnResponse
+from ai_gateway import (
+    SAMPLE_NEWS_CONTENT,
+    MapMpnRequest,
+    MapMpnResponse,
+    NlpNewsRequest,
+    NlpNewsResponse,
+)
 
 
-app = FastAPI(title="Mock MPN worker")
+app = FastAPI(title="Mock AI worker")
 MPN_PATTERN = re.compile(
     r"(?<![A-Z0-9-])[A-Z]{1,8}[0-9][A-Z0-9]{2,}(?:-[A-Z0-9]+)*(?![A-Z0-9-])"
 )
@@ -17,3 +23,20 @@ def map_mpn(request: MapMpnRequest) -> MapMpnResponse:
     if len(candidates) == 1:
         return MapMpnResponse(mpn=candidates[0], status="matched", candidates=candidates)
     return MapMpnResponse(mpn=None, status="uncertain", candidates=candidates)
+
+
+@app.post("/ai/nlp-news", response_model=NlpNewsResponse)
+def nlp_news(request: NlpNewsRequest) -> NlpNewsResponse:
+    is_sample = request.content.strip() == SAMPLE_NEWS_CONTENT
+    return NlpNewsResponse(
+        summary_vi=(
+            "Nhà máy tạm dừng sản xuất, làm giảm lượng chip giao trong tuần."
+            if is_sample
+            else "Worker mô phỏng chưa phân tích bản tin này."
+        ),
+        manufacturers=[],
+        chip_families=[],
+        affected_regions=[],
+        price_impact="unknown",
+        supply_impact="decrease" if is_sample else "unknown",
+    )
