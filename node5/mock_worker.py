@@ -1,9 +1,14 @@
 import re
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 from fastapi import FastAPI
 
 from ai_gateway import (
     SAMPLE_NEWS_CONTENT,
+    ForecastPoint,
+    ForecastRequest,
+    ForecastResponse,
     MapMpnRequest,
     MapMpnResponse,
     NlpNewsRequest,
@@ -39,4 +44,22 @@ def nlp_news(request: NlpNewsRequest) -> NlpNewsResponse:
         affected_regions=[],
         price_impact="unknown",
         supply_impact="decrease" if is_sample else "unknown",
+    )
+
+
+@app.post("/ai/forecast", response_model=ForecastResponse)
+def forecast(request: ForecastRequest) -> ForecastResponse:
+    today = datetime.now(timezone.utc).date()
+    return ForecastResponse(
+        mpn=request.mpn.strip().upper(),
+        region=request.region,
+        horizon_days=request.horizon_days,
+        is_mock=True,
+        points=[
+            ForecastPoint(
+                date=today + timedelta(days=day),
+                price_usd=Decimal("1.25") + Decimal("0.01") * day,
+            )
+            for day in range(1, request.horizon_days + 1)
+        ],
     )

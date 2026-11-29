@@ -1,4 +1,6 @@
 import os
+from datetime import date
+from decimal import Decimal
 from typing import Literal, TypeVar
 
 import httpx
@@ -8,6 +10,7 @@ from pydantic import BaseModel, Field, HttpUrl
 
 router = APIRouter(tags=["AI Gateway"])
 WorkerResult = TypeVar("WorkerResult", bound=BaseModel)
+P4_FIRST = (("P4", "P4_WORKER_URL"), ("P3", "P3_WORKER_URL"))
 NewsImpact = Literal["increase", "decrease", "neutral", "unknown"]
 SAMPLE_NEWS_CONTENT = (
     "Một nhà máy tạm dừng sản xuất, khiến lượng chip giao trong tuần giảm. "
@@ -40,6 +43,22 @@ class NlpNewsResponse(BaseModel):
     supply_impact: NewsImpact
 
 
+class ForecastRequest(BaseModel):
+    mpn: str = Field(min_length=1, max_length=128, pattern=r"\S", examples=["LM2596S-ADJ"])
+    region: Literal["US", "EU", "CN", "JP", "VN"] = Field(examples=["VN"])
+    horizon_days: Literal[7, 14, 30] = Field(examples=[7])
+
+
+class ForecastPoint(BaseModel):
+    date: date
+    price_usd: Decimal = Field(ge=0, allow_inf_nan=False)
+
+
+class ForecastResponse(ForecastRequest):
+    is_mock: bool
+    points: list[ForecastPoint] = Field(min_length=1)
+
+
 @router.post("/ai/map-mpn", response_model=MapMpnResponse)
 async def map_mpn(request: MapMpnRequest, response: Response) -> MapMpnResponse:
     return await forward_to_worker("/ai/map-mpn", request, response, MapMpnResponse, 5)
@@ -50,15 +69,24 @@ async def nlp_news(request: NlpNewsRequest, response: Response) -> NlpNewsRespon
     return await forward_to_worker("/ai/nlp-news", request, response, NlpNewsResponse, 130)
 
 
+@router.post("/ai/forecast", response_model=ForecastResponse)
+async def forecast(request: ForecastRequest, response: Response) -> ForecastResponse:
+    return await forward_to_worker(
+        "/ai/forecast", request, response, ForecastResponse, 30, workers=P4_FIRST[::-1]
+    )
+
+
 async def forward_to_worker(
     path: str,
     request: BaseModel,
     response: Response,
     response_model: type[WorkerResult],
     timeout: float,
+    *,
+    workers: tuple[tuple[str, str], ...] = P4_FIRST,
 ) -> WorkerResult:
     async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=2)) as client:
-        for worker, setting in (("P4", "P4_WORKER_URL"), ("P3", "P3_WORKER_URL")):
+        for worker, setting in workers:
             base_url = os.getenv(setting, "").strip().rstrip("/")
             if not base_url:
                 continue
