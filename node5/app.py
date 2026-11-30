@@ -28,6 +28,16 @@ class MarketObservation(BaseModel):
     collected_at: AwareDatetime = Field(examples=["2026-11-29T09:00:00Z"])
 
 
+class StockAlert(BaseModel):
+    mpn: str
+    supplier: str
+    region: Region
+    currency: str
+    stock_qty: int
+    collected_at: AwareDatetime
+    detected_at: AwareDatetime
+
+
 def database():
     try:
         with psycopg.connect(
@@ -65,6 +75,15 @@ def ingest_market(observation: MarketObservation, db: Database):
         """,
         values,
     ).fetchone()
+    if values["mpn"] == "LM2596S-ADJ" and observation.region == "VN" and observation.stock_qty < 10:
+        db.execute(
+            """
+            INSERT INTO stock_alerts (mpn, supplier, region, currency, collected_at, stock_qty)
+            VALUES (%(mpn)s, %(supplier)s, %(region)s, %(currency)s, %(collected_at)s, %(stock_qty)s)
+            ON CONFLICT DO NOTHING
+            """,
+            values,
+        )
     db.commit()
     return row
 
@@ -84,4 +103,18 @@ def market_history(
         LIMIT %s
         """,
         (mpn.strip().upper(), limit),
+    ).fetchall()
+
+
+@app.get("/api/v1/market/{mpn}/alerts", response_model=list[StockAlert])
+def market_alerts(mpn: str, db: Database):
+    return db.execute(
+        """
+        SELECT mpn, supplier, region, currency, stock_qty, collected_at, detected_at
+        FROM stock_alerts
+        WHERE mpn = %s
+        ORDER BY detected_at DESC, collected_at DESC, supplier, region, currency
+        LIMIT 100
+        """,
+        (mpn.strip().upper(),),
     ).fetchall()

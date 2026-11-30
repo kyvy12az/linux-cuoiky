@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePwa } from "@/hooks/use-pwa";
 import { loadForecast, type ForecastResult } from "@/lib/forecast";
+import { loadStockAlerts, type StockAlert } from "@/lib/stock-alerts";
 import {
   buildMarketChartData,
   filterMarketObservations,
@@ -313,6 +314,7 @@ export function MarketDashboard() {
             </section>
           </>
         )}
+        {!IS_MOCK_MODE && <StockAlerts key={`alerts-${currentMpn}`} mpn={currentMpn} isOnline={isOnline} />}
         <ForecastPanel key={currentMpn} mpn={currentMpn} isOnline={isOnline} />
       </main>
     </div>
@@ -341,6 +343,63 @@ function FilterButton({
     >
       {children}
     </Button>
+  );
+}
+
+function StockAlerts({ mpn, isOnline }: { mpn: string; isOnline: boolean }) {
+  const [alerts, setAlerts] = useState<StockAlert[] | null>(null);
+  const [error, setError] = useState(false);
+  const [refreshCount, setRefreshCount] = useState(0);
+
+  useEffect(() => {
+    if (!isOnline) return;
+    const controller = new AbortController();
+    setError(false);
+
+    void loadStockAlerts(mpn, controller.signal).then(
+      (items) => {
+        if (!controller.signal.aborted) setAlerts(items);
+      },
+      () => {
+        if (!controller.signal.aborted) setError(true);
+      },
+    );
+    return () => controller.abort();
+  }, [mpn, isOnline, refreshCount]);
+
+  return (
+    <section className="min-w-0 rounded-md border border-border bg-card p-4" aria-labelledby="alerts-heading">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id="alerts-heading" className="font-semibold">Cảnh báo tồn kho</h2>
+          <p className="text-sm text-muted-foreground">Mã {mpn}</p>
+        </div>
+        <Button type="button" variant="outline" size="sm" disabled={!isOnline}
+          onClick={() => setRefreshCount((count) => count + 1)}>
+          Làm mới cảnh báo
+        </Button>
+      </div>
+      {!isOnline && <p role="status" className="mt-3 text-sm">Đang ngoại tuyến.</p>}
+      {error && <p role="alert" className="mt-3 text-sm text-destructive">Không tải được cảnh báo tồn kho.</p>}
+      {isOnline && !error && alerts === null && <p role="status" className="mt-3 text-sm">Đang tải cảnh báo…</p>}
+      {isOnline && !error && alerts?.length === 0 && <p className="mt-3 text-sm text-muted-foreground">Chưa có cảnh báo cho mã này.</p>}
+      {!!alerts?.length && (
+        <ul className="mt-3 divide-y divide-border">
+          {alerts.map((alert) => (
+            <li key={JSON.stringify([alert.supplier, alert.region, alert.currency, alert.collected_at])}
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 text-sm">
+              <div className="min-w-0">
+                <p className="break-words font-medium">{alert.supplier} · {alert.region}</p>
+                <p className="text-xs text-muted-foreground">
+                  Phát hiện lúc <time dateTime={alert.detected_at}>{formatDateTime(alert.detected_at)}</time>
+                </p>
+              </div>
+              <span className="font-semibold text-destructive">Còn {formatNumber(alert.stock_qty)} linh kiện</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
