@@ -11,6 +11,7 @@ services:
       - market_data:/pgdata
       - ./init.sql:/docker-entrypoint-initdb.d/010-market.sql:ro
       - ./migrations/001_stock_alerts.sql:/docker-entrypoint-initdb.d/020-stock-alerts.sql:ro
+      - ./migrations/002_telegram_delivery.sql:/docker-entrypoint-initdb.d/030-telegram-delivery.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U market -d market"]
       interval: 3s
@@ -28,5 +29,17 @@ services:
         condition: service_healthy
     ports:
       - "8000:8000"
+  telegram-worker:
+    profiles: ["telegram"]
+    build: .
+    command: ["python", "-u", "telegram_worker.py"]
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    depends_on:
+      db:
+        condition: service_healthy
 volumes:
   market_data:
