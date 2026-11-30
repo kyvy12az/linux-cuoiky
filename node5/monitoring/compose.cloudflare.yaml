@@ -1,0 +1,6 @@
+services:
+  grafana:
+    environment:
+      GF_SERVER_DOMAIN: grafana.kyvydev.software
+      GF_SERVER_ROOT_URL: https://grafana.kyvydev.software/
+      GF_SECURITY_COOKIE_SECURE: "true"
