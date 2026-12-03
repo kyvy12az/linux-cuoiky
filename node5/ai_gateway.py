@@ -111,7 +111,10 @@ async def forward_to_worker(
                     timeout=httpx.Timeout(worker_timeout, connect=2),
                 )
                 upstream.raise_for_status()
-                result = response_model.model_validate(upstream.json())
+                data = upstream.json()
+                if worker == "P4" and isinstance(request, MapMpnRequest) and isinstance(data, dict):
+                    data.setdefault("status", "matched" if data.get("mpn") else "uncertain")
+                result = response_model.model_validate(data)
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code
                 if status in (408, 429) or status >= 500:
