@@ -1,0 +1,5 @@
+services:
+  api:
+    environment:
+      P3_FORECAST_URL: ${P3_FORECAST_URL:-http://100.86.246.4:8003}
+      P3_FORECAST_API_KEY: ${P3_FORECAST_API_KEY:-}

@@ -75,10 +75,12 @@ async def nlp_news(request: NlpNewsRequest, response: Response) -> NlpNewsRespon
     return await forward_to_worker("/ai/nlp-news", request, response, NlpNewsResponse, 130)
 
 
-@router.post("/ai/forecast", response_model=ForecastResponse)
-async def forecast(request: ForecastRequest, response: Response) -> ForecastResponse:
+async def forecast(
+    request: ForecastRequest, response: Response, observations: list[dict] | None = None
+) -> ForecastResponse:
     return await forward_to_worker(
-        "/ai/forecast", request, response, ForecastResponse, 30, workers=P4_FIRST[::-1]
+        "/ai/forecast", request, response, ForecastResponse, 30,
+        workers=P4_FIRST[::-1], observations=observations,
     )
 
 
@@ -90,34 +92,50 @@ async def forward_to_worker(
     timeout: float,
     *,
     workers: tuple[tuple[str, str], ...] = P4_FIRST,
+    observations: list[dict] | None = None,
 ) -> WorkerResult:
     async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=2)) as client:
         for worker, setting in workers:
+            p3_analyze = worker == "P3" and observations is not None
             if (
                 path == "/ai/forecast"
                 and worker == "P4"
                 and os.getenv("P4_FORECAST_ENABLED", "true").lower() == "false"
             ):
                 continue
-            base_url = os.getenv(setting, "").strip().rstrip("/")
+            base_url = os.getenv("P3_FORECAST_URL" if p3_analyze else setting, "").strip().rstrip("/")
             if not base_url:
                 continue
             api_key = os.getenv("P4_WORKER_API_KEY", "").strip() if worker == "P4" else ""
+            if p3_analyze:
+                api_key = os.getenv("P3_FORECAST_API_KEY", "").strip()
             headers = {"X-API-Key": api_key} if api_key else {}
             worker_timeout = 15 if worker == "P4" and path == "/ai/nlp-news" else timeout
             payload = request.model_dump(mode="json")
+            upstream_path = path
+            if p3_analyze:
+                upstream_path = "/api/v1/forecast/analyze"
+                payload = {
+                    "mpn": payload["mpn"],
+                    "horizon_days": payload["horizon_days"],
+                    "target_regions": [payload["region"]],
+                    "observations": observations,
+                    "use_llm": False,
+                }
             if worker == "P4" and isinstance(request, MapMpnRequest):
                 field = os.getenv("P4_MPN_REQUEST_FIELD", "product_name")
                 payload = {field: request.product_name}
             try:
                 upstream = await client.post(
-                    f"{base_url}{path}",
+                    f"{base_url}{upstream_path}",
                     json=payload,
                     headers=headers,
                     timeout=httpx.Timeout(worker_timeout, connect=2),
                 )
                 upstream.raise_for_status()
                 data = upstream.json()
+                if p3_analyze:
+                    data = normalize_p3_forecast(data, payload["target_regions"][0])
                 if worker == "P4" and isinstance(request, MapMpnRequest) and isinstance(data, dict):
                     data.setdefault("status", "matched" if data.get("mpn") else "uncertain")
                 if worker == "P4" and isinstance(request, NlpNewsRequest) and isinstance(data, dict):
@@ -141,3 +159,22 @@ async def forward_to_worker(
             return result
 
     raise HTTPException(503, detail="No AI worker is available")
+
+
+def normalize_p3_forecast(data: dict, region: str) -> dict:
+    try:
+        assessment = next(
+            item for item in data["regional_assessments"] if item["region"] == region
+        )
+        return {
+            "mpn": data["mpn"],
+            "region": region,
+            "horizon_days": data["horizon_days"],
+            "is_mock": False,
+            "points": [
+                {"date": point["date"], "price_usd": point["predicted_price_usd"]}
+                for point in assessment["forecast_series"]
+            ],
+        }
+    except (KeyError, TypeError, StopIteration) as exc:
+        raise ValueError("Unexpected P3 forecast response") from exc

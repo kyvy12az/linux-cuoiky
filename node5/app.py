@@ -1,12 +1,14 @@
+import os
 from decimal import Decimal
 from typing import Annotated, Literal
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from starlette.concurrency import run_in_threadpool
 from psycopg.rows import dict_row
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from ai_gateway import router as ai_router
+from ai_gateway import ForecastRequest, ForecastResponse, forecast, router as ai_router
 
 
 app = FastAPI(title="Node 5 – Market API", version="0.1.0")
@@ -56,6 +58,40 @@ def database():
 
 
 Database = Annotated[psycopg.Connection, Depends(database)]
+
+
+@app.post("/ai/forecast", response_model=ForecastResponse, tags=["AI Gateway"])
+async def market_forecast(request: ForecastRequest, response: Response, db: Database):
+    if not os.getenv("P3_FORECAST_URL", "").strip():
+        return await forecast(request, response)
+
+    request = request.model_copy(update={"mpn": request.mpn.strip().upper()})
+    observations = await run_in_threadpool(forecast_observations, db, request)
+    if not observations:
+        raise HTTPException(422, detail="Chưa có dữ liệu giá hợp lệ cho mã và khu vực này.")
+    return await forecast(request, response, observations)
+
+
+def forecast_observations(db: Database, request: ForecastRequest) -> list[dict]:
+    rows = db.execute(
+        """
+        SELECT mpn, supplier, region, price_original, currency, price_usd, stock_qty, collected_at
+        FROM price_stock_timeseries
+        WHERE mpn = %s AND region = %s AND price_usd > 0 AND collected_at <= now()
+        ORDER BY collected_at DESC, supplier, currency
+        LIMIT 500
+        """,
+        (request.mpn, request.region),
+    ).fetchall()
+    return [
+        {
+            **row,
+            "price_original": float(row["price_original"]),
+            "price_usd": float(row["price_usd"]),
+            "collected_at": row["collected_at"].isoformat(),
+        }
+        for row in reversed(rows)
+    ]
 
 
 @app.get("/health")
