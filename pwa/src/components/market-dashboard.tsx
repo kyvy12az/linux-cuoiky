@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { ComponentCatalog } from "@/components/component-catalog";
 import { Input } from "@/components/ui/input";
 import { usePwa } from "@/hooks/use-pwa";
-import { compareForecast, loadForecast, type ForecastResult } from "@/lib/forecast";
+import { compareForecast, loadForecast, loadSavedForecasts, type ForecastResult, type SavedForecast } from "@/lib/forecast";
 import { loadStockAlerts, type StockAlert } from "@/lib/stock-alerts";
 import {
   buildMarketChartData,
@@ -438,11 +438,25 @@ function ForecastPanel({ mpn, isOnline, observations }: {
   const [region, setRegion] = useState("VN");
   const [days, setDays] = useState(7);
   const [result, setResult] = useState<ForecastResult | null>(null);
+  const [saved, setSaved] = useState<SavedForecast[]>([]);
+  const [selectedRun, setSelectedRun] = useState("");
+  const [savedError, setSavedError] = useState(false);
+  const [savedRevision, setSavedRevision] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const pendingRequest = useRef<AbortController | null>(null);
 
   useEffect(() => () => pendingRequest.current?.abort(), []);
+  useEffect(() => {
+    if (IS_MOCK_MODE || !isOnline) return;
+    const controller = new AbortController();
+    setSavedError(false);
+    void loadSavedForecasts(mpn, region, days, controller.signal).then(
+      (runs) => { if (!controller.signal.aborted) setSaved(runs); },
+      () => { if (!controller.signal.aborted) setSavedError(true); },
+    );
+    return () => controller.abort();
+  }, [mpn, region, days, isOnline, savedRevision]);
   const comparison = result && compareForecast(
     result.is_mock === IS_MOCK_MODE ? observations : [], result, mpn, region,
   );
@@ -454,11 +468,15 @@ function ForecastPanel({ mpn, isOnline, observations }: {
     const controller = new AbortController();
     pendingRequest.current = controller;
     setResult(null);
+    setSelectedRun("");
     setError("");
     setLoading(true);
     try {
       const forecast = await loadForecast(mpn, region, days, controller.signal);
-      if (!controller.signal.aborted) setResult(forecast);
+      if (!controller.signal.aborted) {
+        setResult(forecast);
+        if (forecast.issued_at) setSavedRevision((revision) => revision + 1);
+      }
     } catch (cause) {
       if (!controller.signal.aborted) {
         setError(cause instanceof Error ? cause.message : "Không tải được dự báo.");
@@ -467,6 +485,14 @@ function ForecastPanel({ mpn, isOnline, observations }: {
       pendingRequest.current = null;
       if (!controller.signal.aborted) setLoading(false);
     }
+  }
+
+  function resetSelection() {
+    setSaved([]);
+    setSavedError(false);
+    setSelectedRun("");
+    setResult(null);
+    setError("");
   }
 
   return (
@@ -479,26 +505,45 @@ function ForecastPanel({ mpn, isOnline, observations }: {
         <label className="grid gap-1 text-sm">
           Khu vực dự báo
           <select value={region} disabled={loading} className="rounded-md border bg-background px-3 py-2"
-            onChange={(event) => { setRegion(event.target.value); setResult(null); setError(""); }}>
+            onChange={(event) => { setRegion(event.target.value); resetSelection(); }}>
             {REGIONS.map((option) => <option key={option}>{option}</option>)}
           </select>
         </label>
         <label className="grid gap-1 text-sm">
           Kỳ dự báo
           <select value={days} disabled={loading} className="rounded-md border bg-background px-3 py-2"
-            onChange={(event) => { setDays(Number(event.target.value)); setResult(null); setError(""); }}>
+            onChange={(event) => { setDays(Number(event.target.value)); resetSelection(); }}>
             {PERIODS.map((option) => <option key={option} value={option}>{option} ngày</option>)}
           </select>
         </label>
-        <Button type="submit" disabled={loading || !isOnline}>Xem dự báo</Button>
+        <Button type="submit" disabled={loading || !isOnline}>Tạo dự báo mới</Button>
       </form>
+      {!IS_MOCK_MODE && (
+        <label className="grid max-w-sm gap-1 text-sm">
+          Dự báo đã lưu
+          <select value={selectedRun} disabled={loading || saved.length === 0}
+            className="rounded-md border bg-background px-3 py-2"
+            onChange={(event) => {
+              const id = event.target.value;
+              setSelectedRun(id);
+              setResult(saved.find((run) => String(run.id) === id) ?? null);
+              setError("");
+            }}>
+            <option value="">{saved.length ? "Chọn lần phát hành" : "Chưa có dự báo đã lưu"}</option>
+            {saved.map((run) => (
+              <option key={run.id} value={run.id}>{formatDateTime(run.issued_at)} · Worker {run.worker}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {savedError && <p role="alert" className="text-sm text-destructive">Không tải được dự báo đã lưu.</p>}
       {!isOnline && <p role="status" className="text-sm">Cần kết nối mạng để tải dự báo.</p>}
       {loading && <p role="status" className="text-sm">Đang tải dự báo…</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {result && comparison && (
         <TrendChart
           title={result.is_mock ? "So sánh giá mô phỏng (USD)" : "Giá quan sát và giá dự báo (USD)"}
-          subtitle={`${result.points.length} điểm dự báo${result.worker ? ` · Worker ${result.worker}` : ""} · Giá quan sát là trung vị theo ngày UTC`}
+          subtitle={`${result.points.length} điểm dự báo${result.worker ? ` · Worker ${result.worker}` : ""}${result.issued_at ? ` · Phát hành ${formatDateTime(result.issued_at)}` : ""} · Giá quan sát là trung vị theo ngày UTC`}
           icon={Activity}
           metric="price_usd"
           dashedSeries="forecast"

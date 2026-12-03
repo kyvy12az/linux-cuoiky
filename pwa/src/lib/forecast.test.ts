@@ -17,7 +17,7 @@ it("compares UTC daily observed prices only on dates with a forecast", () => {
     { ...base, collected_at: "2026-12-03T09:00:00Z", region: "US", price_usd: "200" },
     { ...base, collected_at: "2026-12-04T09:00:00Z", price_usd: "50" },
   ], {
-    is_mock: false, worker: "P3",
+    is_mock: false, worker: "P3", issued_at: "2026-12-02T12:00:00Z",
     points: [{ date: "2026-12-03", price_usd: 3 }, { date: "2026-12-04", price_usd: 2 }],
   }, base.mpn, "VN", Date.parse("2026-12-03T10:00:00Z"));
 

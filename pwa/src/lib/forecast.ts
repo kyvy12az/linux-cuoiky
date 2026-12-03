@@ -3,6 +3,7 @@ import type { MarketObservation } from "./market-data";
 
 const forecastSchema = z.object({
   is_mock: z.boolean(),
+  issued_at: z.iso.datetime({ offset: true }).nullish(),
   points: z.array(z.object({
     date: z.iso.date(),
     price_usd: z.union([z.number(), z.string().trim().min(1)])
@@ -12,6 +13,25 @@ const forecastSchema = z.object({
 });
 
 export type ForecastResult = z.infer<typeof forecastSchema> & { worker: string | null };
+const savedForecastSchema = forecastSchema.extend({
+  id: z.number().int().positive(),
+  issued_at: z.iso.datetime({ offset: true }),
+  worker: z.string(),
+});
+export type SavedForecast = z.infer<typeof savedForecastSchema>;
+
+export async function loadSavedForecasts(
+  mpn: string, region: string, horizonDays: number, signal: AbortSignal,
+): Promise<SavedForecast[]> {
+  const base = (import.meta.env["VITE_API_BASE_URL"] ?? "").trim().replace(/\/+$/, "");
+  const query = new URLSearchParams({ region, horizon_days: String(horizonDays) });
+  const response = await fetch(
+    `${base}/api/v1/market/${encodeURIComponent(mpn)}/forecasts?${query}`,
+    { cache: "no-store", signal },
+  );
+  if (!response.ok) throw new Error("Không tải được dự báo đã lưu.");
+  return z.array(savedForecastSchema).parse(await response.json());
+}
 
 export function compareForecast(
   observations: MarketObservation[],
@@ -26,6 +46,7 @@ export function compareForecast(
   const start = Date.parse(dates[0] ?? "") - 14 * dayMs;
   const end = Date.parse(dates.at(-1) ?? "");
   const byDay = new Map<string, Map<string, { time: number; price: number }>>();
+  const issueDay = result.issued_at ? new Date(result.issued_at).toISOString().slice(0, 10) : null;
   for (const row of observations) {
     if (row.mpn !== mpn || row.region !== region) continue;
     const time = Date.parse(row.collected_at);
@@ -50,7 +71,7 @@ export function compareForecast(
     const upper = prices[Math.floor(prices.length / 2)];
     const actual = lower === undefined || upper === undefined ? null : (lower + upper) / 2;
     const forecast = predictions.get(timestamp) ?? null;
-    if (actual !== null && forecast !== null) {
+    if (actual !== null && forecast !== null && !result.is_mock && issueDay && timestamp > issueDay) {
       matchedDays++;
       errorTotal += Math.abs(actual - forecast);
     }

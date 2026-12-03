@@ -6,7 +6,7 @@ from typing import Literal, TypeVar
 
 import httpx
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import AwareDatetime, BaseModel, Field, HttpUrl
 
 
 router = APIRouter(tags=["AI Gateway"])
@@ -64,6 +64,7 @@ class ForecastPoint(BaseModel):
 class ForecastResponse(ForecastRequest):
     is_mock: bool
     points: list[ForecastPoint] = Field(min_length=1)
+    issued_at: AwareDatetime | None = None
 
 
 @router.post("/ai/map-mpn", response_model=MapMpnResponse)

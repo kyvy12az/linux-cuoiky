@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -6,6 +7,7 @@ import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from starlette.concurrency import run_in_threadpool
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from ai_gateway import ForecastRequest, ForecastResponse, forecast, router as ai_router
@@ -47,6 +49,12 @@ class MarketComponent(BaseModel):
     last_collected_at: AwareDatetime
 
 
+class SavedForecast(ForecastResponse):
+    id: int
+    worker: str
+    issued_at: AwareDatetime
+
+
 def database():
     try:
         with psycopg.connect(
@@ -69,7 +77,47 @@ async def market_forecast(request: ForecastRequest, response: Response, db: Data
     observations = await run_in_threadpool(forecast_observations, db, request)
     if not observations:
         raise HTTPException(422, detail="Chưa có dữ liệu giá hợp lệ cho mã và khu vực này.")
-    return await forecast(request, response, observations)
+    await run_in_threadpool(db.commit)
+    result = await forecast(request, response, observations)
+    if result.is_mock:
+        return result
+
+    if (result.mpn, result.region, result.horizon_days) != (
+        request.mpn, request.region, request.horizon_days
+    ):
+        raise HTTPException(502, detail="Phản hồi dự báo không khớp với yêu cầu.")
+    issued_at = datetime.now(timezone.utc)
+    result = result.model_copy(update={"issued_at": issued_at})
+    await run_in_threadpool(save_forecast, db, result, response.headers["X-AI-Worker"])
+    return result
+
+
+def save_forecast(db: Database, result: ForecastResponse, worker: str) -> None:
+    db.execute(
+        """
+        INSERT INTO forecast_runs (mpn, region, horizon_days, issued_at, worker, points)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        """,
+        (
+            result.mpn, result.region, result.horizon_days, result.issued_at, worker,
+            Jsonb([point.model_dump(mode="json") for point in result.points]),
+        ),
+    )
+    db.commit()
+
+
+@app.get("/api/v1/market/{mpn}/forecasts", response_model=list[SavedForecast])
+def saved_forecasts(mpn: str, region: Region, horizon_days: Literal[7, 14, 30], db: Database):
+    return db.execute(
+        """
+        SELECT id, mpn, region, horizon_days, issued_at, worker, points, false AS is_mock
+        FROM forecast_runs
+        WHERE mpn = %s AND region = %s AND horizon_days = %s
+        ORDER BY issued_at DESC, id DESC
+        LIMIT 30
+        """,
+        (mpn.strip().upper(), region, horizon_days),
+    ).fetchall()
 
 
 def forecast_observations(db: Database, request: ForecastRequest) -> list[dict]:
