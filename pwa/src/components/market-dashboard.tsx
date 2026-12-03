@@ -21,6 +21,7 @@ import {
 } from "recharts";
 
 import { Button } from "@/components/ui/button";
+import { ComponentCatalog } from "@/components/component-catalog";
 import { Input } from "@/components/ui/input";
 import { usePwa } from "@/hooks/use-pwa";
 import { loadForecast, type ForecastResult } from "@/lib/forecast";
@@ -62,6 +63,7 @@ type LoadState = "loading" | "ready" | "error";
 export function MarketDashboard() {
   const [draftMpn, setDraftMpn] = useState(DEFAULT_MPN);
   const [currentMpn, setCurrentMpn] = useState(DEFAULT_MPN);
+  const [page, setPage] = useState<"dashboard" | "catalog">("dashboard");
   const [region, setRegion] = useState("ALL");
   const [days, setDays] = useState<number>(7);
   const [showHistory, setShowHistory] = useState(false);
@@ -158,7 +160,29 @@ export function MarketDashboard() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-screen-2xl space-y-5 px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
+      <div className="mx-auto grid max-w-screen-2xl lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <nav aria-label="Điều hướng chính" className="flex flex-wrap gap-2 border-b border-border bg-card px-4 py-3 lg:min-h-screen lg:flex-col lg:border-r lg:border-b-0 lg:py-6">
+          <Button variant={page === "dashboard" ? "default" : "ghost"} className="justify-start"
+            aria-current={page === "dashboard" ? "page" : undefined} onClick={() => setPage("dashboard")}>
+            <Activity aria-hidden="true" /> Theo dõi linh kiện
+          </Button>
+          <Button variant={page === "catalog" ? "default" : "ghost"} className="justify-start"
+            aria-current={page === "catalog" ? "page" : undefined} onClick={() => setPage("catalog")}>
+            <Package aria-hidden="true" /> Linh kiện đã có dữ liệu
+          </Button>
+        </nav>
+        <main className="min-w-0 space-y-5 px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
+          {page === "catalog" ? (
+            <ComponentCatalog onSelect={(mpn) => {
+              setDraftMpn(mpn);
+              setCurrentMpn(mpn);
+              setRegion("ALL");
+              setDays(30);
+              setRetryCount((count) => count + 1);
+              setPage("dashboard");
+            }} />
+          ) : (
+            <>
         <section className="grid gap-4 border-b border-border pb-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,460px)] lg:items-end">
           <div>
             <p className="mb-1 text-xs font-semibold uppercase text-primary">Thị trường linh kiện</p>
@@ -316,7 +340,10 @@ export function MarketDashboard() {
         )}
         {!IS_MOCK_MODE && <StockAlerts key={`alerts-${currentMpn}`} mpn={currentMpn} isOnline={isOnline} />}
         <ForecastPanel key={currentMpn} mpn={currentMpn} isOnline={isOnline} />
-      </main>
+            </>
+          )}
+        </main>
+      </div>
     </div>
   );
 }

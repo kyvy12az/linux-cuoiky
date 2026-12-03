@@ -26,7 +26,7 @@ export interface MarketChartPoint {
 
 export type MarketMetric = "price_usd" | "stock_qty";
 
-const MOCK_MPN = "LM2596S-ADJ";
+export const MOCK_MPN = "LM2596S-ADJ";
 const MOCK_SUPPLIERS = [
   { region: "US", supplier: "DigiKey", currency: "USD", price: 0.62, stock: 220 },
   { region: "US", supplier: "Mouser", currency: "USD", price: 0.59, stock: 140 },

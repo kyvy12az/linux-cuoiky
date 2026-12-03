@@ -38,6 +38,13 @@ class StockAlert(BaseModel):
     detected_at: AwareDatetime
 
 
+class MarketComponent(BaseModel):
+    mpn: str
+    observation_count: int
+    regions: list[Region]
+    last_collected_at: AwareDatetime
+
+
 def database():
     try:
         with psycopg.connect(
@@ -86,6 +93,20 @@ def ingest_market(observation: MarketObservation, db: Database):
         )
     db.commit()
     return row
+
+
+@app.get("/api/v1/market/components", response_model=list[MarketComponent])
+def market_components(db: Database):
+    return db.execute(
+        """
+        SELECT mpn, COUNT(*) AS observation_count,
+               ARRAY_AGG(DISTINCT region ORDER BY region) AS regions,
+               MAX(collected_at) AS last_collected_at
+        FROM price_stock_timeseries
+        GROUP BY mpn
+        ORDER BY last_collected_at DESC, mpn
+        """
+    ).fetchall()
 
 
 @app.get("/api/v1/market/{mpn}/history", response_model=list[MarketObservation])
