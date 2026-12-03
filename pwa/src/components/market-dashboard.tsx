@@ -607,7 +607,7 @@ function TrendChart({
                 type="monotone"
                 stroke={SERIES_COLORS[index % SERIES_COLORS.length]}
                 strokeWidth={2}
-                dot={dashed ? { r: 3 } : false}
+                dot={{ r: 3 }}
                 {...(dashed ? { strokeDasharray: "6 4" } : {})}
                 activeDot={{ r: 4, strokeWidth: 0 }}
                 connectNulls={false}
