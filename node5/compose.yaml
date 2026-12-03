@@ -23,6 +23,8 @@ services:
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       P4_WORKER_URL: ${P4_WORKER_URL:-}
+      P4_WORKER_API_KEY: ${P4_WORKER_API_KEY:-}
+      P4_FORECAST_ENABLED: ${P4_FORECAST_ENABLED:-true}
       P3_WORKER_URL: ${P3_WORKER_URL:-}
     depends_on:
       db:

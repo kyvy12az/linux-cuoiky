@@ -87,12 +87,24 @@ async def forward_to_worker(
 ) -> WorkerResult:
     async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=2)) as client:
         for worker, setting in workers:
+            if (
+                path == "/ai/forecast"
+                and worker == "P4"
+                and os.getenv("P4_FORECAST_ENABLED", "true").lower() == "false"
+            ):
+                continue
             base_url = os.getenv(setting, "").strip().rstrip("/")
             if not base_url:
                 continue
+            api_key = os.getenv("P4_WORKER_API_KEY", "").strip() if worker == "P4" else ""
+            headers = {"X-API-Key": api_key} if api_key else {}
+            worker_timeout = 15 if worker == "P4" and path == "/ai/nlp-news" else timeout
             try:
                 upstream = await client.post(
-                    f"{base_url}{path}", json=request.model_dump(mode="json")
+                    f"{base_url}{path}",
+                    json=request.model_dump(mode="json"),
+                    headers=headers,
+                    timeout=httpx.Timeout(worker_timeout, connect=2),
                 )
                 upstream.raise_for_status()
                 result = response_model.model_validate(upstream.json())

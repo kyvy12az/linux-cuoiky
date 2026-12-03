@@ -2,6 +2,8 @@ services:
   api:
     environment:
       P4_WORKER_URL: http://mock-p4:8000
+      P4_WORKER_API_KEY: ""
+      P4_FORECAST_ENABLED: "true"
       P3_WORKER_URL: http://mock-p3:8000
   mock-p4: &mock
     build: .
