@@ -99,10 +99,14 @@ async def forward_to_worker(
             api_key = os.getenv("P4_WORKER_API_KEY", "").strip() if worker == "P4" else ""
             headers = {"X-API-Key": api_key} if api_key else {}
             worker_timeout = 15 if worker == "P4" and path == "/ai/nlp-news" else timeout
+            payload = request.model_dump(mode="json")
+            if worker == "P4" and isinstance(request, MapMpnRequest):
+                field = os.getenv("P4_MPN_REQUEST_FIELD", "product_name")
+                payload = {field: request.product_name}
             try:
                 upstream = await client.post(
                     f"{base_url}{path}",
-                    json=request.model_dump(mode="json"),
+                    json=payload,
                     headers=headers,
                     timeout=httpx.Timeout(worker_timeout, connect=2),
                 )
