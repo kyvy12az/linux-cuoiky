@@ -1,6 +1,7 @@
 import os
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
+from statistics import median
 from typing import Literal, TypeVar
 
 import httpx
@@ -97,12 +98,13 @@ async def forward_to_worker(
     async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=2)) as client:
         for worker, setting in workers:
             p3_analyze = worker == "P3" and observations is not None
-            if (
-                path == "/ai/forecast"
-                and worker == "P4"
-                and os.getenv("P4_FORECAST_ENABLED", "true").lower() == "false"
-            ):
-                continue
+            p4_forecast = path == "/ai/forecast" and worker == "P4"
+            p4_history = p4_forecast and os.getenv("P4_FORECAST_HISTORY") == "true"
+            if p4_forecast:
+                if os.getenv("P4_FORECAST_ENABLED", "true").lower() == "false":
+                    continue
+                if p4_history and observations is None:
+                    continue
             base_url = os.getenv("P3_FORECAST_URL" if p3_analyze else setting, "").strip().rstrip("/")
             if not base_url:
                 continue
@@ -122,6 +124,8 @@ async def forward_to_worker(
                     "observations": observations,
                     "use_llm": False,
                 }
+            if p4_history and observations is not None:
+                payload["history"] = build_p4_history(observations)
             if worker == "P4" and isinstance(request, MapMpnRequest):
                 field = os.getenv("P4_MPN_REQUEST_FIELD", "product_name")
                 payload = {field: request.product_name}
@@ -136,6 +140,8 @@ async def forward_to_worker(
                 data = upstream.json()
                 if p3_analyze:
                     data = normalize_p3_forecast(data, payload["target_regions"][0])
+                if p4_history and isinstance(data, dict) and "forecast" in data:
+                    data = {**data, "points": data["forecast"], "is_mock": False}
                 if worker == "P4" and isinstance(request, MapMpnRequest) and isinstance(data, dict):
                     data.setdefault("status", "matched" if data.get("mpn") else "uncertain")
                 if worker == "P4" and isinstance(request, NlpNewsRequest) and isinstance(data, dict):
@@ -159,6 +165,26 @@ async def forward_to_worker(
             return result
 
     raise HTTPException(503, detail="No AI worker is available")
+
+
+def build_p4_history(observations: list[dict]) -> list[dict]:
+    daily: dict[str, dict[str, tuple[datetime, dict]]] = {}
+    for observation in observations:
+        timestamp = datetime.fromisoformat(observation["collected_at"]).astimezone(timezone.utc)
+        suppliers = daily.setdefault(timestamp.date().isoformat(), {})
+        supplier = observation["supplier"]
+        previous = suppliers.get(supplier)
+        if previous is None or timestamp > previous[0]:
+            suppliers[supplier] = (timestamp, observation)
+
+    return [
+        {
+            "date": day,
+            "price_usd": median(row["price_usd"] for _, row in suppliers.values()),
+            "stock_qty": sum(row["stock_qty"] for _, row in suppliers.values()),
+        }
+        for day, suppliers in sorted(daily.items())
+    ]
 
 
 def normalize_p3_forecast(data: dict, region: str) -> dict:

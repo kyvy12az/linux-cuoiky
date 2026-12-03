@@ -3,6 +3,7 @@ services:
     environment:
       P4_WORKER_URL: ${P4_WORKER_URL:-http://100.122.193.20:8001}
       P4_WORKER_API_KEY: ${P4_WORKER_API_KEY:-}
-      P4_FORECAST_ENABLED: "false"
+      P4_FORECAST_ENABLED: "true"
+      P4_FORECAST_HISTORY: "true"
       P4_MPN_REQUEST_FIELD: text
       P3_WORKER_URL: http://mock-p3:8000
