@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { MarketObservation } from "./market-data";
 
 const forecastSchema = z.object({
   is_mock: z.boolean(),
@@ -11,6 +12,53 @@ const forecastSchema = z.object({
 });
 
 export type ForecastResult = z.infer<typeof forecastSchema> & { worker: string | null };
+
+export function compareForecast(
+  observations: MarketObservation[],
+  result: ForecastResult,
+  mpn: string,
+  region: string,
+  now = Date.now(),
+) {
+  const predictions = new Map(result.points.map((point) => [point.date, point.price_usd]));
+  const dates = [...predictions.keys()].sort();
+  const dayMs = 86_400_000;
+  const start = Date.parse(dates[0] ?? "") - 14 * dayMs;
+  const end = Date.parse(dates.at(-1) ?? "");
+  const byDay = new Map<string, Map<string, { time: number; price: number }>>();
+  for (const row of observations) {
+    if (row.mpn !== mpn || row.region !== region) continue;
+    const time = Date.parse(row.collected_at);
+    const price = Number(row.price_usd);
+    if (!Number.isFinite(time) || time < start || time >= end + dayMs || time > now || !(price > 0)) continue;
+
+    const date = new Date(time).toISOString().slice(0, 10);
+    const suppliers = byDay.get(date) ?? new Map();
+    const previous = suppliers.get(row.supplier);
+    if (!previous || time > previous.time) suppliers.set(row.supplier, { time, price });
+    byDay.set(date, suppliers);
+  }
+
+  const data = [];
+  let errorTotal = 0;
+  let matchedDays = 0;
+  for (let time = start; time <= end; time += dayMs) {
+    const timestamp = new Date(time).toISOString().slice(0, 10);
+    const suppliers = byDay.get(timestamp);
+    const prices = suppliers ? [...suppliers.values()].map(({ price }) => price).sort((a, b) => a - b) : [];
+    const lower = prices[Math.floor((prices.length - 1) / 2)];
+    const upper = prices[Math.floor(prices.length / 2)];
+    const actual = lower === undefined || upper === undefined ? null : (lower + upper) / 2;
+    const forecast = predictions.get(timestamp) ?? null;
+    if (actual !== null && forecast !== null) {
+      matchedDays++;
+      errorTotal += Math.abs(actual - forecast);
+    }
+    data.push({ timestamp, actual, forecast });
+  }
+  const firstPoint = data.findIndex((point) => point.actual !== null || point.forecast !== null);
+  return { data: firstPoint < 0 ? [] : data.slice(firstPoint), matchedDays, errorTotal };
+}
 
 export async function loadForecast(
   mpn: string,

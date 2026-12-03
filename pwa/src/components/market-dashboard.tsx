@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button";
 import { ComponentCatalog } from "@/components/component-catalog";
 import { Input } from "@/components/ui/input";
 import { usePwa } from "@/hooks/use-pwa";
-import { loadForecast, type ForecastResult } from "@/lib/forecast";
+import { compareForecast, loadForecast, type ForecastResult } from "@/lib/forecast";
 import { loadStockAlerts, type StockAlert } from "@/lib/stock-alerts";
 import {
   buildMarketChartData,
@@ -339,7 +339,7 @@ export function MarketDashboard() {
           </>
         )}
         {!IS_MOCK_MODE && <StockAlerts key={`alerts-${currentMpn}`} mpn={currentMpn} isOnline={isOnline} />}
-        <ForecastPanel key={currentMpn} mpn={currentMpn} isOnline={isOnline} />
+        <ForecastPanel key={currentMpn} mpn={currentMpn} isOnline={isOnline} observations={observations} />
             </>
           )}
         </main>
@@ -430,7 +430,11 @@ function StockAlerts({ mpn, isOnline }: { mpn: string; isOnline: boolean }) {
   );
 }
 
-function ForecastPanel({ mpn, isOnline }: { mpn: string; isOnline: boolean }) {
+function ForecastPanel({ mpn, isOnline, observations }: {
+  mpn: string;
+  isOnline: boolean;
+  observations: MarketObservation[];
+}) {
   const [region, setRegion] = useState("VN");
   const [days, setDays] = useState(7);
   const [result, setResult] = useState<ForecastResult | null>(null);
@@ -439,6 +443,9 @@ function ForecastPanel({ mpn, isOnline }: { mpn: string; isOnline: boolean }) {
   const pendingRequest = useRef<AbortController | null>(null);
 
   useEffect(() => () => pendingRequest.current?.abort(), []);
+  const comparison = result && compareForecast(
+    result.is_mock === IS_MOCK_MODE ? observations : [], result, mpn, region,
+  );
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -488,18 +495,28 @@ function ForecastPanel({ mpn, isOnline }: { mpn: string; isOnline: boolean }) {
       {!isOnline && <p role="status" className="text-sm">Cần kết nối mạng để tải dự báo.</p>}
       {loading && <p role="status" className="text-sm">Đang tải dự báo…</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {result && (
+      {result && comparison && (
         <TrendChart
-          title={result.is_mock ? "Dự báo mô phỏng" : "Giá dự báo (USD)"}
-          subtitle={`${result.points.length} điểm dự báo${result.worker ? ` · Worker ${result.worker}` : ""}`}
+          title={result.is_mock ? "So sánh giá mô phỏng (USD)" : "Giá quan sát và giá dự báo (USD)"}
+          subtitle={`${result.points.length} điểm dự báo${result.worker ? ` · Worker ${result.worker}` : ""} · Giá quan sát là trung vị theo ngày UTC`}
           icon={Activity}
           metric="price_usd"
-          dashed
+          dashedSeries="forecast"
           dataset={{
-            series: [{ id: "forecast", region, supplier: "Dự báo (USD)" }],
-            data: result.points.map((point) => ({ timestamp: point.date, forecast: point.price_usd })),
+            series: [
+              { id: "actual", region, supplier: "Giá quan sát" },
+              { id: "forecast", region, supplier: result.is_mock ? "Dự báo mô phỏng" : "Giá dự báo" },
+            ],
+            data: comparison.data,
           }}
         />
+      )}
+      {result && comparison && (
+        <p className="text-sm text-muted-foreground">
+          {comparison.matchedDays > 0
+            ? `Sai số tuyệt đối trung bình: ${PRICE_TICK_FORMAT.format(comparison.errorTotal / comparison.matchedDays)} USD trên ${comparison.matchedDays} ngày có cả hai giá.`
+            : "Chưa có ngày nào có cả giá quan sát và giá dự báo để tính sai số."}
+        </p>
       )}
     </section>
   );
@@ -511,14 +528,14 @@ function TrendChart({
   metric,
   dataset,
   subtitle = "Bản ghi cuối mỗi ngày UTC",
-  dashed = false,
+  dashedSeries,
 }: {
   title: string;
   icon: typeof Activity;
   metric: MarketMetric;
   dataset: { series: MarketSeries[]; data: MarketChartPoint[] };
   subtitle?: string;
-  dashed?: boolean;
+  dashedSeries?: string;
 }) {
   const isPrice = metric === "price_usd";
 
@@ -608,7 +625,7 @@ function TrendChart({
                 stroke={SERIES_COLORS[index % SERIES_COLORS.length]}
                 strokeWidth={2}
                 dot={{ r: 3 }}
-                {...(dashed ? { strokeDasharray: "6 4" } : {})}
+                {...(item.id === dashedSeries ? { strokeDasharray: "6 4" } : {})}
                 activeDot={{ r: 4, strokeWidth: 0 }}
                 connectNulls={false}
                 isAnimationActive={false}

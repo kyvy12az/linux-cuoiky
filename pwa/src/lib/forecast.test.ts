@@ -1,8 +1,37 @@
 import { afterEach, expect, it, vi } from "vitest";
 
-import { loadForecast } from "./forecast";
+import { compareForecast, loadForecast } from "./forecast";
 
 afterEach(() => vi.restoreAllMocks());
+
+it("compares UTC daily observed prices only on dates with a forecast", () => {
+  const base = {
+    mpn: "LM2596S-ADJ", region: "VN", supplier: "A", currency: "USD",
+    stock_qty: 1, price_original: "1", price_usd: "1", collected_at: "2026-12-01T20:00:00Z",
+  };
+  const result = compareForecast([
+    base,
+    { ...base, collected_at: "2026-12-03T08:00:00Z", price_usd: "2" },
+    { ...base, collected_at: "2026-12-03T09:00:00Z", price_usd: "3" },
+    { ...base, collected_at: "2026-12-03T09:00:00Z", supplier: "B", price_usd: "5" },
+    { ...base, collected_at: "2026-12-03T09:00:00Z", region: "US", price_usd: "200" },
+    { ...base, collected_at: "2026-12-04T09:00:00Z", price_usd: "50" },
+  ], {
+    is_mock: false, worker: "P3",
+    points: [{ date: "2026-12-03", price_usd: 3 }, { date: "2026-12-04", price_usd: 2 }],
+  }, base.mpn, "VN", Date.parse("2026-12-03T10:00:00Z"));
+
+  expect(result).toEqual({
+    data: [
+      { timestamp: "2026-12-01", actual: 1, forecast: null },
+      { timestamp: "2026-12-02", actual: null, forecast: null },
+      { timestamp: "2026-12-03", actual: 4, forecast: 3 },
+      { timestamp: "2026-12-04", actual: null, forecast: 2 },
+    ],
+    matchedDays: 1,
+    errorTotal: 1,
+  });
+});
 
 it("loads and sorts decimal forecast points and identifies the responding worker", async () => {
   const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
