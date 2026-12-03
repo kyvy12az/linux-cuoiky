@@ -12,6 +12,12 @@ router = APIRouter(tags=["AI Gateway"])
 WorkerResult = TypeVar("WorkerResult", bound=BaseModel)
 P4_FIRST = (("P4", "P4_WORKER_URL"), ("P3", "P3_WORKER_URL"))
 NewsImpact = Literal["increase", "decrease", "neutral", "unknown"]
+P4_NEWS_IMPACTS: dict[str, NewsImpact] = {
+    "tang": "increase",
+    "giam": "decrease",
+    "trung_tinh": "neutral",
+    "khong_ro": "unknown",
+}
 SAMPLE_NEWS_CONTENT = (
     "Một nhà máy tạm dừng sản xuất, khiến lượng chip giao trong tuần giảm. "
     "Bản tin chưa đề cập giá."
@@ -114,6 +120,13 @@ async def forward_to_worker(
                 data = upstream.json()
                 if worker == "P4" and isinstance(request, MapMpnRequest) and isinstance(data, dict):
                     data.setdefault("status", "matched" if data.get("mpn") else "uncertain")
+                if worker == "P4" and isinstance(request, NlpNewsRequest) and isinstance(data, dict):
+                    if "regions" in data:
+                        data.setdefault("affected_regions", data["regions"])
+                    for source, target in (("impact_price", "price_impact"), ("impact_supply", "supply_impact")):
+                        value = data.get(source)
+                        if isinstance(value, str):
+                            data.setdefault(target, P4_NEWS_IMPACTS.get(value, "unknown"))
                 result = response_model.model_validate(data)
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code
