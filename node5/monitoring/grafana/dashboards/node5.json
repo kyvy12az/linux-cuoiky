@@ -1,6 +1,6 @@
 {
   "uid": "node5-monitoring",
-  "title": "Giám sát Node 5",
+  "title": "Giám sát các VM",
   "schemaVersion": 39,
   "refresh": "15s",
   "time": {

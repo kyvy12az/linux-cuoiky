@@ -8,6 +8,18 @@ scrape_configs:
       - targets: ["127.0.0.1:9100"]
         labels:
           instance: node5
+      - targets: ["100.64.68.21:9100"]
+        labels:
+          instance: node1
+      - targets: ["100.77.224.79:9100"]
+        labels:
+          instance: node2
+      - targets: ["100.86.246.4:9100"]
+        labels:
+          instance: node3
+      - targets: ["100.122.193.20:9100"]
+        labels:
+          instance: node4
 
   - job_name: http-health
     metrics_path: /probe
@@ -17,6 +29,12 @@ scrape_configs:
       - targets: ["http://127.0.0.1:8000/health"]
         labels:
           instance: node5-api
+      - targets: ["http://100.86.246.4:8003/health"]
+        labels:
+          instance: node3-ai
+      - targets: ["http://100.122.193.20:8001/health"]
+        labels:
+          instance: node4-ai
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target
