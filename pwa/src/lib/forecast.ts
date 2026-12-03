@@ -35,18 +35,19 @@ export async function loadSavedForecasts(
 
 export function compareForecast(
   observations: MarketObservation[],
-  result: ForecastResult,
+  result: ForecastResult | null,
   mpn: string,
   region: string,
   now = Date.now(),
 ) {
-  const predictions = new Map(result.points.map((point) => [point.date, point.price_usd]));
+  const predictions = new Map(result?.points.map((point) => [point.date, point.price_usd]));
   const dates = [...predictions.keys()].sort();
   const dayMs = 86_400_000;
-  const start = Date.parse(dates[0] ?? "") - 14 * dayMs;
-  const end = Date.parse(dates.at(-1) ?? "");
+  const today = Math.floor(now / dayMs) * dayMs;
+  const start = dates[0] ? Date.parse(dates[0]) - 14 * dayMs : today - 13 * dayMs;
+  const end = dates.length > 0 ? Date.parse(dates.at(-1) ?? "") : today;
   const byDay = new Map<string, Map<string, { time: number; price: number }>>();
-  const issueDay = result.issued_at ? new Date(result.issued_at).toISOString().slice(0, 10) : null;
+  const issueDay = result?.issued_at ? new Date(result.issued_at).toISOString().slice(0, 10) : null;
   for (const row of observations) {
     if (row.mpn !== mpn || row.region !== region) continue;
     const time = Date.parse(row.collected_at);
@@ -71,7 +72,7 @@ export function compareForecast(
     const upper = prices[Math.floor(prices.length / 2)];
     const actual = lower === undefined || upper === undefined ? null : (lower + upper) / 2;
     const forecast = predictions.get(timestamp) ?? null;
-    if (actual !== null && forecast !== null && !result.is_mock && issueDay && timestamp > issueDay) {
+    if (actual !== null && forecast !== null && !result?.is_mock && issueDay && timestamp > issueDay) {
       matchedDays++;
       errorTotal += Math.abs(actual - forecast);
     }

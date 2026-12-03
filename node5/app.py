@@ -107,7 +107,9 @@ def save_forecast(db: Database, result: ForecastResponse, worker: str) -> None:
 
 
 @app.get("/api/v1/market/{mpn}/forecasts", response_model=list[SavedForecast])
-def saved_forecasts(mpn: str, region: Region, horizon_days: Literal[7, 14, 30], db: Database):
+def saved_forecasts(mpn: str, region: Region, horizon_days: int, db: Database):
+    if horizon_days not in (7, 14, 30):
+        raise HTTPException(422, detail="Kỳ dự báo phải là 7, 14 hoặc 30 ngày.")
     return db.execute(
         """
         SELECT id, mpn, region, horizon_days, issued_at, worker, points, false AS is_mock

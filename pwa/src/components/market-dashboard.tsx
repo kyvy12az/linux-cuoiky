@@ -457,8 +457,8 @@ function ForecastPanel({ mpn, isOnline, observations }: {
     );
     return () => controller.abort();
   }, [mpn, region, days, isOnline, savedRevision]);
-  const comparison = result && compareForecast(
-    result.is_mock === IS_MOCK_MODE ? observations : [], result, mpn, region,
+  const comparison = compareForecast(
+    !result || result.is_mock === IS_MOCK_MODE ? observations : [], result, mpn, region,
   );
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -529,7 +529,7 @@ function ForecastPanel({ mpn, isOnline, observations }: {
               setResult(saved.find((run) => String(run.id) === id) ?? null);
               setError("");
             }}>
-            <option value="">{saved.length ? "Chọn lần phát hành" : "Chưa có dự báo đã lưu"}</option>
+            <option value="">{savedError ? "Không tải được danh sách" : saved.length ? "Chọn lần phát hành" : "Chưa có dự báo đã lưu"}</option>
             {saved.map((run) => (
               <option key={run.id} value={run.id}>{formatDateTime(run.issued_at)} · Worker {run.worker}</option>
             ))}
@@ -540,23 +540,28 @@ function ForecastPanel({ mpn, isOnline, observations }: {
       {!isOnline && <p role="status" className="text-sm">Cần kết nối mạng để tải dự báo.</p>}
       {loading && <p role="status" className="text-sm">Đang tải dự báo…</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {result && comparison && (
+      {(result || comparison.data.length > 0) && (
         <TrendChart
-          title={result.is_mock ? "So sánh giá mô phỏng (USD)" : "Giá quan sát và giá dự báo (USD)"}
-          subtitle={`${result.points.length} điểm dự báo${result.worker ? ` · Worker ${result.worker}` : ""}${result.issued_at ? ` · Phát hành ${formatDateTime(result.issued_at)}` : ""} · Giá quan sát là trung vị theo ngày UTC`}
+          title={result ? (result.is_mock ? "So sánh giá mô phỏng (USD)" : "Giá quan sát và giá dự báo (USD)") : "Giá quan sát (USD)"}
+          subtitle={result
+            ? `${result.points.length} điểm dự báo${result.worker ? ` · Worker ${result.worker}` : ""}${result.issued_at ? ` · Phát hành ${formatDateTime(result.issued_at)}` : ""} · Giá quan sát là trung vị theo ngày UTC`
+            : "14 ngày gần nhất · Trung vị giá quan sát theo ngày UTC"}
           icon={Activity}
           metric="price_usd"
           dashedSeries="forecast"
           dataset={{
             series: [
               { id: "actual", region, supplier: "Giá quan sát" },
-              { id: "forecast", region, supplier: result.is_mock ? "Dự báo mô phỏng" : "Giá dự báo" },
+              ...(result ? [{ id: "forecast", region, supplier: result.is_mock ? "Dự báo mô phỏng" : "Giá dự báo" }] : []),
             ],
             data: comparison.data,
           }}
         />
       )}
-      {result && comparison && (
+      {!result && comparison.data.length === 0 && (
+        <p className="text-sm text-muted-foreground">Chưa có giá quan sát trong 14 ngày gần nhất cho khu vực này.</p>
+      )}
+      {result && (
         <p className="text-sm text-muted-foreground">
           {comparison.matchedDays > 0
             ? `Sai số tuyệt đối trung bình: ${PRICE_TICK_FORMAT.format(comparison.errorTotal / comparison.matchedDays)} USD trên ${comparison.matchedDays} ngày có cả hai giá.`

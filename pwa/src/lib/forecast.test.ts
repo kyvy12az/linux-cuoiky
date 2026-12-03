@@ -4,6 +4,17 @@ import { compareForecast, loadForecast } from "./forecast";
 
 afterEach(() => vi.restoreAllMocks());
 
+it("keeps recent observed prices visible before a forecast is selected", () => {
+  const result = compareForecast([{
+    mpn: "NE555P", region: "VN", supplier: "A", currency: "USD",
+    stock_qty: 1, price_original: "1.28", price_usd: "1.28",
+    collected_at: "2026-12-02T10:00:00Z",
+  }], null, "NE555P", "VN", Date.parse("2026-12-03T10:00:00Z"));
+
+  expect(result.data[0]).toEqual({ timestamp: "2026-12-02", actual: 1.28, forecast: null });
+  expect(result.matchedDays).toBe(0);
+});
+
 it("compares UTC daily observed prices only on dates with a forecast", () => {
   const base = {
     mpn: "LM2596S-ADJ", region: "VN", supplier: "A", currency: "USD",
