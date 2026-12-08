@@ -13,6 +13,7 @@ services:
       - ./migrations/001_stock_alerts.sql:/docker-entrypoint-initdb.d/020-stock-alerts.sql:ro
       - ./migrations/002_telegram_delivery.sql:/docker-entrypoint-initdb.d/030-telegram-delivery.sql:ro
       - ./migrations/003_forecast_runs.sql:/docker-entrypoint-initdb.d/040-forecast-runs.sql:ro
+      - ./migrations/004_worker_uptime.sql:/docker-entrypoint-initdb.d/050-worker-uptime.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U market -d market"]
       interval: 3s

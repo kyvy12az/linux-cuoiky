@@ -1,4 +1,6 @@
+import asyncio
 import os
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -11,9 +13,21 @@ from psycopg.types.json import Jsonb
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from ai_gateway import ForecastRequest, ForecastResponse, forecast, router as ai_router
+from worker_uptime import monitor_worker_uptime, worker_endpoints
 
 
-app = FastAPI(title="Node 5 – Market API", version="0.1.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    monitor = asyncio.create_task(monitor_worker_uptime())
+    try:
+        yield
+    finally:
+        monitor.cancel()
+        with suppress(asyncio.CancelledError):
+            await monitor
+
+
+app = FastAPI(title="Node 5 – Market API", version="0.1.0", lifespan=lifespan)
 app.include_router(ai_router)
 Region = Literal["US", "EU", "CN", "JP", "VN"]
 Price = Annotated[Decimal, Field(ge=0, allow_inf_nan=False)]
@@ -66,6 +80,32 @@ def database():
 
 
 Database = Annotated[psycopg.Connection, Depends(database)]
+
+
+class WorkerUptime(BaseModel):
+    worker: str
+    online: bool | None = None
+    total_seconds: float = 0
+    session_seconds: float = 0
+    last_seen_at: AwareDatetime | None = None
+
+
+@app.get("/api/v1/market/workers/status", response_model=list[WorkerUptime])
+def worker_status(db: Database):
+    rows = db.execute(
+        """
+        SELECT worker, total_seconds, last_seen_at,
+               CASE WHEN checked_at >= now() - interval '45 seconds' THEN healthy END AS online,
+               CASE WHEN healthy AND checked_at >= now() - interval '45 seconds'
+                    THEN session_seconds ELSE 0 END AS session_seconds
+        FROM ai_worker_uptime
+        """
+    ).fetchall()
+    stored = {row["worker"]: row for row in rows}
+    return [
+        stored.get(worker, {"worker": worker})
+        for worker in sorted(worker_endpoints().keys() | stored.keys())
+    ]
 
 
 @app.post("/ai/forecast", response_model=ForecastResponse, tags=["AI Gateway"])

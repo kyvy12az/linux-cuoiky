@@ -339,6 +339,7 @@ export function MarketDashboard() {
           </>
         )}
         {!IS_MOCK_MODE && <StockAlerts key={`alerts-${currentMpn}`} mpn={currentMpn} isOnline={isOnline} />}
+        {!IS_MOCK_MODE && <WorkerUptimePanel />}
         <ForecastPanel key={currentMpn} mpn={currentMpn} isOnline={isOnline} observations={observations} />
             </>
           )}
@@ -371,6 +372,92 @@ function FilterButton({
       {children}
     </Button>
   );
+}
+
+type WorkerUptime = {
+  worker: string;
+  online: boolean | null;
+  session_seconds: number;
+  total_seconds: number;
+  last_seen_at: string | null;
+};
+
+function WorkerUptimePanel() {
+  const [workers, setWorkers] = useState<WorkerUptime[] | null>(null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const response = await fetch("/api/v1/market/workers/status", {
+          signal: controller.signal, cache: "no-store",
+        });
+        if (!response.ok) throw new Error("Worker status unavailable");
+        const data: WorkerUptime[] = await response.json();
+        if (!controller.signal.aborted) {
+          setWorkers(data);
+          setError(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) setError(true);
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(() => void refresh(), 15_000);
+      }
+    }
+    void refresh();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, []);
+
+  return (
+    <section className="space-y-3 rounded-md border border-border bg-card p-4" aria-labelledby="worker-uptime-heading">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="worker-uptime-heading" className="font-semibold">Trạng thái worker AI</h2>
+        {!error && !!workers?.length && (
+          <p className="text-sm text-muted-foreground">
+            {workers.filter((worker) => worker.online === true).length}/{workers.length} có tín hiệu
+          </p>
+        )}
+      </div>
+      {error ? <p role="alert" className="text-sm text-destructive">Không tải được trạng thái worker.</p>
+        : workers === null ? <p role="status" className="text-sm">Đang tải trạng thái worker…</p>
+        : workers.length === 0 ? <p className="text-sm text-muted-foreground">Chưa cấu hình worker thật.</p>
+        : (
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {workers.map((worker) => (
+              <li key={worker.worker} className="space-y-3 rounded-md border border-border p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-medium">Worker {worker.worker}</h3>
+                  <span className={worker.online === false ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
+                    {worker.online === true ? "Đang phản hồi" : worker.online === false ? "Mất tín hiệu" : "Chưa có tín hiệu mới"}
+                  </span>
+                </div>
+                <dl className="grid grid-cols-2 gap-2 text-sm">
+                  <div><dt>Phiên hiện tại</dt><dd className="font-semibold">{worker.online ? formatUptime(worker.session_seconds) : "—"}</dd></div>
+                  <div><dt>Tổng đã ghi nhận</dt><dd className="font-semibold">{formatUptime(worker.total_seconds)}</dd></div>
+                </dl>
+                {worker.last_seen_at && (
+                  <p className="text-xs text-muted-foreground">
+                    Tín hiệu gần nhất: <time dateTime={worker.last_seen_at}>{formatDateTime(worker.last_seen_at)}</time>
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+    </section>
+  );
+}
+
+function formatUptime(seconds: number) {
+  if (seconds > 0 && seconds < 60) return "Dưới 1 phút";
+  const totalMinutes = Math.floor(seconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  return hours > 0 ? `${hours} giờ ${totalMinutes % 60} phút` : `${totalMinutes} phút`;
 }
 
 function StockAlerts({ mpn, isOnline }: { mpn: string; isOnline: boolean }) {
