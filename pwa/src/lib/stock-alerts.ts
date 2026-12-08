@@ -7,6 +7,8 @@ const stockAlertSchema = z.object({
   stock_qty: z.number().int().nonnegative(),
   collected_at: z.iso.datetime({ offset: true }),
   detected_at: z.iso.datetime({ offset: true }),
+  kind: z.string().optional(),
+  detail: z.string().nullish(),
 });
 
 export type StockAlert = z.infer<typeof stockAlertSchema>;

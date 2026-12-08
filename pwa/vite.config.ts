@@ -11,7 +11,7 @@ import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
-  ...(process.env.NODE5_BUILD === "1" && {
+  ...(process.env["NODE5_BUILD"] === "1" && {
     nitro: {
       preset: "node-server",
       output: { dir: "dist", serverDir: "dist/server", publicDir: "dist/client" },
@@ -22,6 +22,7 @@ export default defineConfig({
       proxy: {
         "/api/v1/market/": "http://127.0.0.1:8000",
         "/ai/forecast": "http://127.0.0.1:8000",
+        "/api/v1/ai/map-mpn": "http://127.0.0.1:8000",
       },
     },
     plugins: [

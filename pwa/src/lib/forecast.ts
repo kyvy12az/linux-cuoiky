@@ -4,6 +4,12 @@ import type { MarketObservation } from "./market-data";
 const forecastSchema = z.object({
   is_mock: z.boolean(),
   issued_at: z.iso.datetime({ offset: true }).nullish(),
+  analysis: z.object({
+    risk: z.string().nullish(),
+    days_to_zero: z.number().nullish(),
+    price_change_pct: z.number().nullish(),
+    alternative_region: z.string().nullish(),
+  }).nullish(),
   points: z.array(z.object({
     date: z.iso.date(),
     price_usd: z.union([z.number(), z.string().trim().min(1)])

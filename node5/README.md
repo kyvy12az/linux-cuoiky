@@ -44,7 +44,7 @@ Hai ví dụ dùng dữ liệu giả lập cho cùng mã `LM2596S-ADJ`. Gửi m�
 }
 ```
 
-- Cả tám trường đều bắt buộc. Bản hiện tại trả `422` nếu gửi thêm trường ngoài schema, kể cả `country_code`, `lead_time_days` hoặc `lifecycle_status`.
+- Cả tám trường đều bắt buộc. Collector có thể gửi thêm `name` (tên sản phẩm), `category` (nhóm linh kiện) và `image_url` (URL HTTPS của ảnh sản phẩm từ nguồn dữ liệu). Thiếu thông tin này thì giao diện hiển thị mã và biểu tượng linh kiện. Các trường khác ngoài schema vẫn trả `422`.
 - `region` nhận `US`, `EU`, `CN`, `JP` hoặc `VN`. `currency` dùng mã ba chữ cái viết hoa.
 - Nên gửi giá dưới dạng chuỗi thập phân. Collector tự quy đổi `price_usd` sang USD. `stock_qty` là số nguyên không âm và `collected_at` phải có múi giờ, ví dụ hậu tố `Z`.
 - API trả `200` kèm bản ghi đã lưu. Nếu gửi lại cùng `mpn`, `supplier`, `region`, `currency` và `collected_at`, API cập nhật giá và tồn kho của bản ghi đó. Một lần thu thập mới dùng thời điểm thu thập mới.

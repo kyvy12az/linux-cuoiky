@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from starlette.concurrency import run_in_threadpool
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl
 
 from ai_gateway import ForecastRequest, ForecastResponse, forecast, router as ai_router
 from worker_uptime import monitor_worker_uptime, worker_endpoints
@@ -54,6 +54,14 @@ class StockAlert(BaseModel):
     stock_qty: int
     collected_at: AwareDatetime
     detected_at: AwareDatetime
+    kind: str
+    detail: str | None = None
+
+
+class MarketIngest(MarketObservation):
+    name: str | None = Field(default=None, max_length=250)
+    category: str | None = Field(default=None, max_length=100)
+    image_url: HttpUrl | None = None
 
 
 class MarketComponent(BaseModel):
@@ -61,6 +69,12 @@ class MarketComponent(BaseModel):
     observation_count: int
     regions: list[Region]
     last_collected_at: AwareDatetime
+    name: str | None = None
+    category: str | None = None
+    image_url: str | None = None
+    latest_price_usd: Decimal
+    min_price_usd: Decimal
+    alert: bool
 
 
 class SavedForecast(ForecastResponse):
@@ -155,21 +169,34 @@ async def market_forecast(request: ForecastRequest, response: Response, db: Data
         raise HTTPException(502, detail="Phản hồi dự báo không khớp với yêu cầu.")
     issued_at = datetime.now(timezone.utc)
     result = result.model_copy(update={"issued_at": issued_at})
-    await run_in_threadpool(save_forecast, db, result, response.headers["X-AI-Worker"])
+    await run_in_threadpool(save_forecast, db, result, response.headers["X-AI-Worker"], observations)
     return result
 
 
-def save_forecast(db: Database, result: ForecastResponse, worker: str) -> None:
+def save_forecast(db: Database, result: ForecastResponse, worker: str, observations: list[dict]) -> None:
     db.execute(
         """
-        INSERT INTO forecast_runs (mpn, region, horizon_days, issued_at, worker, points)
-        VALUES (%s, %s, %s, %s, %s, %s)
+        INSERT INTO forecast_runs (mpn, region, horizon_days, issued_at, worker, points, analysis)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
         """,
         (
             result.mpn, result.region, result.horizon_days, result.issued_at, worker,
             Jsonb([point.model_dump(mode="json") for point in result.points]),
+            Jsonb(result.analysis.model_dump(mode="json")) if result.analysis else None,
         ),
     )
+    if worker == "P3" and result.analysis:
+        days = result.analysis.days_to_zero
+        if days is not None and days <= 7:
+            db.execute(
+                """
+                INSERT INTO stock_alerts (mpn, supplier, region, currency, collected_at, stock_qty, kind, detail)
+                VALUES (%s, 'Dự báo', %s, 'USD', date_trunc('day', %s, 'UTC'), %s, 'forecast_stockout', %s)
+                ON CONFLICT DO NOTHING
+                """,
+                (result.mpn, result.region, result.issued_at, observations[-1]["stock_qty"],
+                 f"Ước tính cạn kho sau {days:g} ngày"),
+            )
     db.commit()
 
 
@@ -179,7 +206,7 @@ def saved_forecasts(mpn: str, region: Region, horizon_days: int, db: Database):
         raise HTTPException(422, detail="Kỳ dự báo phải là 7, 14 hoặc 30 ngày.")
     return db.execute(
         """
-        SELECT id, mpn, region, horizon_days, issued_at, worker, points, false AS is_mock
+        SELECT id, mpn, region, horizon_days, issued_at, worker, points, analysis, false AS is_mock
         FROM forecast_runs
         WHERE mpn = %s AND region = %s AND horizon_days = %s
         ORDER BY issued_at DESC, id DESC
@@ -218,7 +245,7 @@ def health(db: Database):
 
 
 @app.post("/api/v1/ingest/market", response_model=MarketObservation)
-def ingest_market(observation: MarketObservation, db: Database):
+def ingest_market(observation: MarketIngest, db: Database):
     values = observation.model_dump()
     values["mpn"] = observation.mpn.upper()
     row = db.execute(
@@ -235,30 +262,103 @@ def ingest_market(observation: MarketObservation, db: Database):
         """,
         values,
     ).fetchone()
-    if values["mpn"] == "LM2596S-ADJ" and observation.region == "VN" and observation.stock_qty < 10:
+    if observation.name or observation.category or observation.image_url:
         db.execute(
             """
-            INSERT INTO stock_alerts (mpn, supplier, region, currency, collected_at, stock_qty)
-            VALUES (%(mpn)s, %(supplier)s, %(region)s, %(currency)s, %(collected_at)s, %(stock_qty)s)
-            ON CONFLICT DO NOTHING
+            INSERT INTO component_metadata (mpn, name, category, image_url)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (mpn) DO UPDATE SET
+                name = COALESCE(EXCLUDED.name, component_metadata.name),
+                category = COALESCE(EXCLUDED.category, component_metadata.category),
+                image_url = COALESCE(EXCLUDED.image_url, component_metadata.image_url)
             """,
-            values,
+            (values["mpn"], observation.name or None, observation.category or None,
+             str(observation.image_url) if observation.image_url else None),
         )
+    db.execute(
+        """
+        WITH history AS (
+            SELECT collected_at, price_usd, stock_qty
+            FROM price_stock_timeseries
+            WHERE mpn = %(mpn)s AND supplier = %(supplier)s AND region = %(region)s
+              AND currency = %(currency)s
+              AND collected_at >= %(collected_at)s - interval '7 days'
+              AND collected_at < %(collected_at)s
+        ), baseline AS (
+            SELECT AVG(stock_qty) AS avg_stock,
+                   (SELECT price_usd FROM history
+                    WHERE price_usd > 0 AND collected_at >= %(collected_at)s - interval '24 hours'
+                    ORDER BY collected_at LIMIT 1) AS price_24h,
+                   (SELECT price_usd FROM history WHERE price_usd > 0
+                    ORDER BY collected_at LIMIT 1) AS price_7d
+            FROM history
+        ), change AS (
+            SELECT avg_stock,
+                CASE WHEN ABS(%(price_usd)s / price_24h - 1) >= ABS(%(price_usd)s / price_7d - 1)
+                    THEN %(price_usd)s / price_24h - 1
+                    ELSE %(price_usd)s / price_7d - 1 END AS price_change
+            FROM baseline
+        )
+        INSERT INTO stock_alerts (mpn, supplier, region, currency, collected_at, stock_qty, kind, detail)
+        SELECT %(mpn)s, %(supplier)s, %(region)s, %(currency)s, %(collected_at)s,
+               %(stock_qty)s, alert.kind, alert.detail
+        FROM change
+        CROSS JOIN LATERAL (VALUES
+            ('low_stock', 'Tồn kho còn ' || %(stock_qty)s || ' linh kiện',
+              %(stock_qty)s <= 10),
+            ('stock_drop', 'Tồn kho giảm hơn 50%% so với trung bình 7 ngày',
+              %(stock_qty)s > 10 AND %(stock_qty)s < avg_stock / 2),
+            ('price_change', 'Giá thay đổi ' ||
+              ROUND(100 * price_change, 1) || '%% so với mốc 24 giờ–7 ngày',
+              %(price_usd)s > 0 AND ABS(price_change) >= 0.10)
+        ) AS alert(kind, detail, triggered)
+        WHERE alert.triggered AND %(collected_at)s <= now()
+        ON CONFLICT DO NOTHING
+        """,
+        values,
+    )
     db.commit()
     return row
 
 
 @app.get("/api/v1/market/components", response_model=list[MarketComponent])
-def market_components(db: Database):
+def market_components(
+    db: Database, q: str = Query(default="", max_length=200), region: Region | None = None
+):
+    search = q.strip()
     return db.execute(
         """
-        SELECT mpn, COUNT(*) AS observation_count,
-               ARRAY_AGG(DISTINCT region ORDER BY region) AS regions,
-               MAX(collected_at) AS last_collected_at
-        FROM price_stock_timeseries
-        GROUP BY mpn
-        ORDER BY last_collected_at DESC, mpn
-        """
+        WITH matching AS (
+            SELECT p.*, m.name, m.category, m.image_url
+            FROM price_stock_timeseries p LEFT JOIN component_metadata m USING (mpn)
+            WHERE p.collected_at <= now() AND (%s::text IS NULL OR p.region = %s) AND (
+                %s = '' OR strpos(lower(p.mpn), lower(%s)) > 0
+                OR strpos(lower(unaccent(COALESCE(m.name, ''))), lower(unaccent(%s))) > 0
+                OR strpos(lower(unaccent(COALESCE(m.category, ''))), lower(unaccent(%s))) > 0)
+        ), latest AS (
+            SELECT DISTINCT ON (mpn, region, supplier, currency) mpn, stock_qty
+            FROM matching
+            ORDER BY mpn, region, supplier, currency, collected_at DESC
+        ), low AS (
+            SELECT mpn, BOOL_OR(stock_qty <= 10) AS flagged FROM latest GROUP BY mpn
+        ), risk AS (
+            SELECT DISTINCT ON (mpn, region) mpn, analysis
+            FROM forecast_runs
+            WHERE analysis IS NOT NULL AND issued_at >= now() - interval '7 days'
+            ORDER BY mpn, region, issued_at DESC, id DESC
+        )
+        SELECT m.mpn, m.name, m.category, m.image_url, COUNT(*) AS observation_count,
+               ARRAY_AGG(DISTINCT m.region ORDER BY m.region) AS regions,
+               MAX(m.collected_at) AS last_collected_at,
+               (ARRAY_AGG(m.price_usd ORDER BY m.collected_at DESC, m.supplier, m.currency, m.region))[1] AS latest_price_usd,
+               MIN(m.price_usd) AS min_price_usd,
+               (low.flagged OR EXISTS (SELECT 1 FROM risk WHERE risk.mpn = m.mpn
+                AND lower(analysis->>'risk') IN ('cao','high','critical','rat_cao'))) AS alert
+        FROM matching m JOIN low USING (mpn)
+        GROUP BY m.mpn, m.name, m.category, m.image_url, low.flagged
+        ORDER BY last_collected_at DESC, m.mpn
+        """,
+        (region, region, search, search, search, search),
     ).fetchall()
 
 
@@ -280,11 +380,62 @@ def market_history(
     ).fetchall()
 
 
+@app.get("/api/v1/market/{mpn}/forecast-regions", response_model=list[Region])
+def forecast_regions(mpn: str, db: Database):
+    rows = db.execute(
+        """
+        SELECT DISTINCT region FROM price_stock_timeseries
+        WHERE mpn = %s AND collected_at <= now() AND price_usd > 0
+        ORDER BY region
+        """,
+        (mpn.strip().upper(),),
+    ).fetchall()
+    return [row["region"] for row in rows]
+
+
+@app.get("/api/v1/market/overview")
+def market_overview(db: Database):
+    return db.execute(
+        """
+        WITH latest AS (
+            SELECT DISTINCT ON (mpn, region, supplier, currency) *
+            FROM price_stock_timeseries WHERE collected_at <= now()
+            ORDER BY mpn, region, supplier, currency, collected_at DESC
+        ), rises AS (
+            SELECT n.mpn, n.region, ROUND(100 * (n.price_usd / old.price_usd - 1), 1) AS change_pct
+            FROM latest n
+            JOIN LATERAL (
+                SELECT price_usd FROM price_stock_timeseries p
+                WHERE p.mpn = n.mpn AND p.region = n.region AND p.supplier = n.supplier
+                  AND p.currency = n.currency AND p.price_usd > 0
+                  AND p.collected_at >= now() - interval '7 days' AND p.collected_at < n.collected_at
+                ORDER BY p.collected_at LIMIT 1
+            ) old ON true
+            WHERE n.price_usd > old.price_usd
+        ), latest_forecast AS (
+            SELECT DISTINCT ON (mpn, region) mpn, region, analysis
+            FROM forecast_runs
+            WHERE analysis IS NOT NULL AND issued_at >= now() - interval '7 days'
+            ORDER BY mpn, region, issued_at DESC, id DESC
+        ), risk AS (
+            SELECT mpn, region, (analysis->>'days_to_zero')::numeric AS days_to_zero,
+                   CASE lower(analysis->>'risk') WHEN 'critical' THEN 2 WHEN 'rat_cao' THEN 2 ELSE 1 END AS rank
+            FROM latest_forecast
+            WHERE lower(analysis->>'risk') IN ('cao', 'high', 'critical', 'rat_cao')
+        )
+        SELECT (SELECT COUNT(DISTINCT mpn) FROM latest) AS total,
+               (SELECT to_jsonb(r) - 'rank' FROM risk r
+                ORDER BY rank DESC, days_to_zero NULLS LAST, mpn, region LIMIT 1) AS highest_risk,
+               (SELECT to_jsonb(r) FROM rises r ORDER BY change_pct DESC, mpn, region LIMIT 1) AS largest_rise
+        """
+    ).fetchone()
+
+
 @app.get("/api/v1/market/{mpn}/alerts", response_model=list[StockAlert])
 def market_alerts(mpn: str, db: Database):
     return db.execute(
         """
-        SELECT mpn, supplier, region, currency, stock_qty, collected_at, detected_at
+        SELECT mpn, supplier, region, currency, stock_qty, collected_at, detected_at, kind, detail
         FROM stock_alerts
         WHERE mpn = %s
         ORDER BY detected_at DESC, collected_at DESC, supplier, region, currency

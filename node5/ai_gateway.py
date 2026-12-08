@@ -61,13 +61,36 @@ class ForecastPoint(BaseModel):
     price_usd: Decimal = Field(ge=0, allow_inf_nan=False)
 
 
+class ForecastAnalysis(BaseModel):
+    risk: str | None = None
+    days_to_zero: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    price_change_pct: float | None = Field(default=None, allow_inf_nan=False)
+    alternative_region: str | None = None
+
+
+def suggested_region(data: dict, region: str, assessment: dict | None = None) -> str | None:
+    explicit = data.get("khu_vuc_nhap_thay_the") or (assessment or {}).get("khu_vuc_nhap_thay_the")
+    if isinstance(explicit, str) and explicit.strip():
+        return explicit.strip()
+    for recommendation in data.get("sourcing_recommendations") or []:
+        if not isinstance(recommendation, dict):
+            continue
+        source = recommendation.get("from_region")
+        target = recommendation.get("to_region") or recommendation.get("recommended_region") or recommendation.get("region")
+        if (not source or source == region) and isinstance(target, str) and target != region:
+            return target
+    return None
+
+
 class ForecastResponse(ForecastRequest):
     is_mock: bool
     points: list[ForecastPoint] = Field(min_length=1)
     issued_at: AwareDatetime | None = None
+    analysis: ForecastAnalysis | None = None
 
 
 @router.post("/ai/map-mpn", response_model=MapMpnResponse)
+@router.post("/api/v1/ai/map-mpn", response_model=MapMpnResponse)
 async def map_mpn(request: MapMpnRequest, response: Response) -> MapMpnResponse:
     return await forward_to_worker("/ai/map-mpn", request, response, MapMpnResponse, 5)
 
@@ -142,7 +165,13 @@ async def forward_to_worker(
                 if p3_analyze:
                     data = normalize_p3_forecast(data, payload["target_regions"][0])
                 if p4_history and isinstance(data, dict) and "forecast" in data:
-                    data = {**data, "points": data["forecast"], "is_mock": False}
+                    stockout = data.get("stockout") or {}
+                    data = {**data, "points": data["forecast"], "is_mock": False, "analysis": {
+                        "risk": stockout.get("risk"),
+                        "days_to_zero": stockout.get("days_to_zero"),
+                        "price_change_pct": data.get("price_change_pct"),
+                        "alternative_region": suggested_region(data, str(data.get("region", ""))),
+                    }}
                 if worker == "P4" and isinstance(request, MapMpnRequest) and isinstance(data, dict):
                     data.setdefault("status", "matched" if data.get("mpn") else "uncertain")
                 if worker == "P4" and isinstance(request, NlpNewsRequest) and isinstance(data, dict):
@@ -198,6 +227,12 @@ def normalize_p3_forecast(data: dict, region: str) -> dict:
             "region": region,
             "horizon_days": data["horizon_days"],
             "is_mock": False,
+            "analysis": {
+                "risk": assessment.get("severity"),
+                "days_to_zero": assessment.get("days_of_supply_est"),
+                "price_change_pct": assessment.get("expected_price_change_pct"),
+                "alternative_region": suggested_region(data, region, assessment),
+            },
             "points": [
                 {"date": point["date"], "price_usd": point["predicted_price_usd"]}
                 for point in assessment["forecast_series"]

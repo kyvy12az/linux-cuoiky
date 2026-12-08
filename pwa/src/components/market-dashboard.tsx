@@ -21,7 +21,7 @@ import {
 } from "recharts";
 
 import { Button } from "@/components/ui/button";
-import { ComponentCatalog } from "@/components/component-catalog";
+import { ComponentCatalog, loadCatalog } from "@/components/component-catalog";
 import { Input } from "@/components/ui/input";
 import { usePwa } from "@/hooks/use-pwa";
 import { compareForecast, loadForecast, loadSavedForecasts, type ForecastResult, type SavedForecast } from "@/lib/forecast";
@@ -62,6 +62,8 @@ type LoadState = "loading" | "ready" | "error";
 
 export function MarketDashboard() {
   const [draftMpn, setDraftMpn] = useState(DEFAULT_MPN);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [suggestions, setSuggestions] = useState<{ mpn: string; name: string | null }[]>([]);
   const [currentMpn, setCurrentMpn] = useState(DEFAULT_MPN);
   const [page, setPage] = useState<"dashboard" | "catalog" | "workers">("dashboard");
   const [region, setRegion] = useState("ALL");
@@ -72,6 +74,37 @@ export function MarketDashboard() {
   const [errorMessage, setErrorMessage] = useState("");
   const [retryCount, setRetryCount] = useState(0);
   const { isOnline, canInstall, showIosInstructions, installApp } = usePwa();
+
+  useEffect(() => {
+    const query = draftMpn.trim();
+    if (!searchOpen || query.length < 2) return;
+    const controller = new AbortController();
+    async function search() {
+      try {
+        const matches = await loadCatalog(controller.signal, query);
+        if (controller.signal.aborted) return;
+        if (matches.length || IS_MOCK_MODE || query.length < 3) {
+          setSuggestions(matches.slice(0, 8).map(({ mpn, name }) => ({ mpn, name: name ?? null })));
+          return;
+        }
+        const response = await fetch("/api/v1/ai/map-mpn", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ product_name: query }), signal: controller.signal,
+        });
+        if (response.ok) {
+          const mapped = await response.json();
+          const codes = [mapped.mpn, ...(Array.isArray(mapped.candidates) ? mapped.candidates : [])];
+          if (!controller.signal.aborted) setSuggestions([...new Set(codes)]
+            .filter((code): code is string => typeof code === "string" && !!code)
+            .slice(0, 8).map((mpn) => ({ mpn, name: "Gợi ý từ AI" })));
+        }
+      } catch {
+        if (!controller.signal.aborted) setSuggestions([]);
+      }
+    }
+    const timer = setTimeout(() => void search(), 350);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [draftMpn, searchOpen]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -116,10 +149,20 @@ export function MarketDashboard() {
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const normalizedMpn = draftMpn.trim().toUpperCase();
-    if (!normalizedMpn) return;
-    setDraftMpn(normalizedMpn);
-    setCurrentMpn(normalizedMpn);
+    const text = draftMpn.trim().toUpperCase();
+    const exact = suggestions.find(({ mpn }) => mpn === text);
+    if (exact || suggestions.length === 1) openComponent(exact?.mpn ?? suggestions[0]?.mpn ?? text);
+    else if (/^[A-Z0-9][A-Z0-9._/+\-]*$/.test(text) && !suggestions.length) openComponent(text);
+  }
+
+  function openComponent(mpn: string, selectedRegion?: string) {
+    setDraftMpn(mpn);
+    setCurrentMpn(mpn);
+    setSearchOpen(false);
+    setSuggestions([]);
+    if (selectedRegion) setRegion(selectedRegion);
+    setRetryCount((count) => count + 1);
+    setPage("dashboard");
   }
 
   return (
@@ -189,6 +232,7 @@ export function MarketDashboard() {
             }} />
           ) : (
             <>
+        {!IS_MOCK_MODE && <MarketOverview onSelect={openComponent} />}
         <section className="grid gap-4 border-b border-border pb-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,460px)] lg:items-end">
           <div>
             <p className="mb-1 text-xs font-semibold uppercase text-primary">Thị trường linh kiện</p>
@@ -198,24 +242,36 @@ export function MarketDashboard() {
             </p>
           </div>
 
-          <form onSubmit={submitSearch} className="flex min-w-0 gap-2" role="search">
+          <form onSubmit={submitSearch} className="relative flex min-w-0 gap-2" role="search">
             <label htmlFor="mpn" className="sr-only">
               Tra cứu mã MPN
             </label>
             <Input
               id="mpn"
-              aria-label="Mã MPN"
+              aria-label="Mã hoặc tên linh kiện"
               value={draftMpn}
-              onChange={(event) => setDraftMpn(event.target.value)}
-              placeholder="Nhập mã MPN"
+              onChange={(event) => { setDraftMpn(event.target.value); setSuggestions([]); setSearchOpen(true); }}
+              onKeyDown={(event) => { if (event.key === "Escape") setSearchOpen(false); }}
+              placeholder="Ví dụ: IC hạ áp, STM32F103"
+              maxLength={200}
               autoComplete="off"
-              className="h-10 min-w-0 font-mono uppercase"
+              className="h-10 min-w-0"
             />
             <Button type="submit" className="h-10 shrink-0 px-3 sm:px-4">
               <Search aria-hidden="true" />
               <span className="hidden sm:inline">Tra cứu</span>
               <span className="sr-only sm:hidden">Tra cứu</span>
             </Button>
+            {searchOpen && suggestions.length > 0 && (
+              <ul aria-label="Mã linh kiện gợi ý" className="absolute inset-x-0 top-full z-20 mt-1 rounded-md border bg-popover p-1 shadow-lg">
+                {suggestions.map(({ mpn, name }) => (
+                  <li key={mpn}><button type="button" className="w-full rounded px-3 py-2 text-left text-sm hover:bg-muted"
+                    onClick={() => openComponent(mpn)}>
+                    <strong>{mpn}</strong>{name && <span className="ml-2 text-muted-foreground">{name}</span>}
+                  </button></li>
+                ))}
+              </ul>
+            )}
           </form>
         </section>
 
@@ -345,7 +401,8 @@ export function MarketDashboard() {
           </>
         )}
         {!IS_MOCK_MODE && <StockAlerts key={`alerts-${currentMpn}`} mpn={currentMpn} isOnline={isOnline} />}
-        <ForecastPanel key={currentMpn} mpn={currentMpn} isOnline={isOnline} observations={observations} />
+        <ForecastPanel key={currentMpn} mpn={currentMpn} isOnline={isOnline} observations={observations}
+          preferredRegion={region} />
             </>
           )}
         </main>
@@ -564,6 +621,57 @@ function formatUptime(seconds: number) {
   return totalHours > 0 ? `${totalHours} giờ ${totalMinutes % 60} phút` : `${totalMinutes} phút`;
 }
 
+type OverviewData = {
+  total: number;
+  highest_risk: { mpn: string; region: string; days_to_zero: number | null } | null;
+  largest_rise: { mpn: string; region: string; change_pct: number } | null;
+};
+
+function MarketOverview({ onSelect }: { onSelect: (mpn: string, region: string) => void }) {
+  const [data, setData] = useState<OverviewData | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/api/v1/market/overview", { signal: controller.signal, cache: "no-store" })
+      .then((response) => {
+        if (!response.ok) throw new Error("Overview unavailable");
+        return response.json();
+      })
+      .then((result: OverviewData) => { if (!controller.signal.aborted) setData(result); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, []);
+
+  if (!data) return <p role="status" className="text-sm text-muted-foreground">
+    {failed ? "Không tải được tổng quan thị trường." : "Đang tải tổng quan thị trường…"}
+  </p>;
+  const cards = [
+    { title: "Rủi ro thiếu hàng cao nhất", item: data.highest_risk,
+      detail: data.highest_risk?.days_to_zero != null ? `Khoảng ${data.highest_risk.days_to_zero} ngày tới` : "" },
+    { title: "Tăng giá mạnh nhất trong 7 ngày", item: data.largest_rise,
+      detail: data.largest_rise ? `+${data.largest_rise.change_pct}%` : "" },
+  ];
+  return (
+    <section aria-label="Tổng quan thị trường" className="grid gap-3 sm:grid-cols-3">
+      <div className="rounded-lg border bg-card p-4">
+        <p className="text-sm text-muted-foreground">Tổng mã đang giám sát</p>
+        <strong className="text-2xl">{formatNumber(data.total)} mã</strong>
+      </div>
+      {cards.map(({ title, item, detail }) => (
+        <div key={title} className="rounded-lg border bg-card p-4">
+          <p className="text-sm text-muted-foreground">{title}</p>
+          {item ? (
+            <button type="button" onClick={() => onSelect(item.mpn, item.region)}
+              className="max-w-full break-all text-lg font-semibold text-primary underline-offset-4 hover:underline">
+              {item.mpn} · {item.region}{detail && ` · ${detail}`}
+            </button>
+          ) : <p className="text-sm">Chưa có dữ liệu phù hợp</p>}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function StockAlerts({ mpn, isOnline }: { mpn: string; isOnline: boolean }) {
   const [alerts, setAlerts] = useState<StockAlert[] | null>(null);
   const [error, setError] = useState(false);
@@ -589,7 +697,7 @@ function StockAlerts({ mpn, isOnline }: { mpn: string; isOnline: boolean }) {
     <section className="min-w-0 rounded-md border border-border bg-card p-4" aria-labelledby="alerts-heading">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="alerts-heading" className="font-semibold">Cảnh báo tồn kho</h2>
+          <h2 id="alerts-heading" className="font-semibold">Cảnh báo giá và tồn kho</h2>
           <p className="text-sm text-muted-foreground">Mã {mpn}</p>
         </div>
         <Button type="button" variant="outline" size="sm" disabled={!isOnline}
@@ -604,7 +712,7 @@ function StockAlerts({ mpn, isOnline }: { mpn: string; isOnline: boolean }) {
       {!!alerts?.length && (
         <ul className="mt-3 divide-y divide-border">
           {alerts.map((alert) => (
-            <li key={JSON.stringify([alert.supplier, alert.region, alert.currency, alert.collected_at])}
+            <li key={JSON.stringify([alert.supplier, alert.region, alert.currency, alert.collected_at, alert.kind])}
               className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3 text-sm">
               <div className="min-w-0">
                 <p className="break-words font-medium">{alert.supplier} · {alert.region}</p>
@@ -612,7 +720,9 @@ function StockAlerts({ mpn, isOnline }: { mpn: string; isOnline: boolean }) {
                   Phát hiện lúc <time dateTime={alert.detected_at}>{formatDateTime(alert.detected_at)}</time>
                 </p>
               </div>
-              <span className="font-semibold text-destructive">Còn {formatNumber(alert.stock_qty)} linh kiện</span>
+              <span className="font-semibold text-destructive">
+                {alert.detail || `Còn ${formatNumber(alert.stock_qty)} linh kiện`}
+              </span>
             </li>
           ))}
         </ul>
@@ -621,12 +731,13 @@ function StockAlerts({ mpn, isOnline }: { mpn: string; isOnline: boolean }) {
   );
 }
 
-function ForecastPanel({ mpn, isOnline, observations }: {
+function ForecastPanel({ mpn, isOnline, observations, preferredRegion }: {
   mpn: string;
   isOnline: boolean;
   observations: MarketObservation[];
+  preferredRegion: string;
 }) {
-  const [region, setRegion] = useState("VN");
+  const [region, setRegion] = useState(preferredRegion === "ALL" ? "VN" : preferredRegion);
   const [days, setDays] = useState(7);
   const [result, setResult] = useState<ForecastResult | null>(null);
   const [saved, setSaved] = useState<SavedForecast[]>([]);
@@ -635,9 +746,34 @@ function ForecastPanel({ mpn, isOnline, observations }: {
   const [savedRevision, setSavedRevision] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [availableRegions, setAvailableRegions] = useState<string[] | null>(null);
   const pendingRequest = useRef<AbortController | null>(null);
 
   useEffect(() => () => pendingRequest.current?.abort(), []);
+  useEffect(() => {
+    if (preferredRegion === "ALL") return;
+    pendingRequest.current?.abort();
+    pendingRequest.current = null;
+    setLoading(false);
+    setRegion(preferredRegion);
+    setSaved([]);
+    setSelectedRun("");
+    setResult(null);
+    setError("");
+  }, [preferredRegion]);
+  useEffect(() => {
+    if (IS_MOCK_MODE || !isOnline) return;
+    const controller = new AbortController();
+    void fetch(`/api/v1/market/${encodeURIComponent(mpn)}/forecast-regions`, {
+      signal: controller.signal, cache: "no-store",
+    }).then((response) => {
+      if (!response.ok) throw new Error("Forecast regions unavailable");
+      return response.json();
+    }).then((regions: string[]) => {
+      if (!controller.signal.aborted) setAvailableRegions(regions);
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [mpn, isOnline]);
   useEffect(() => {
     if (IS_MOCK_MODE || !isOnline) return;
     const controller = new AbortController();
@@ -651,10 +787,14 @@ function ForecastPanel({ mpn, isOnline, observations }: {
   const comparison = compareForecast(
     !result || result.is_mock === IS_MOCK_MODE ? observations : [], result, mpn, region,
   );
+  const hasHistory = availableRegions?.includes(region) ?? observations.some(
+    (row) => row.mpn === mpn && row.region === region && Number(row.price_usd) > 0
+      && Date.parse(row.collected_at) <= Date.now(),
+  );
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!isOnline || pendingRequest.current) return;
+    if (!isOnline || !hasHistory || pendingRequest.current) return;
 
     const controller = new AbortController();
     pendingRequest.current = controller;
@@ -673,7 +813,7 @@ function ForecastPanel({ mpn, isOnline, observations }: {
         setError(cause instanceof Error ? cause.message : "Không tải được dự báo.");
       }
     } finally {
-      pendingRequest.current = null;
+      if (pendingRequest.current === controller) pendingRequest.current = null;
       if (!controller.signal.aborted) setLoading(false);
     }
   }
@@ -707,8 +847,9 @@ function ForecastPanel({ mpn, isOnline, observations }: {
             {PERIODS.map((option) => <option key={option} value={option}>{option} ngày</option>)}
           </select>
         </label>
-        <Button type="submit" disabled={loading || !isOnline}>Tạo dự báo mới</Button>
+        <Button type="submit" disabled={loading || !isOnline || !hasHistory}>Tạo dự báo mới</Button>
       </form>
+      {!hasHistory && <p className="text-sm text-muted-foreground">Khu vực này chưa có dữ liệu lịch sử để dự báo.</p>}
       {!IS_MOCK_MODE && (
         <label className="grid max-w-sm gap-1 text-sm">
           Dự báo đã lưu
@@ -732,6 +873,7 @@ function ForecastPanel({ mpn, isOnline, observations }: {
       {loading && <p role="status" className="text-sm">Đang tải dự báo…</p>}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {(result || comparison.data.length > 0) && (
+        <div className={result ? "grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_16rem]" : "min-w-0"}>
         <TrendChart
           title={result ? (result.is_mock ? "So sánh giá mô phỏng (USD)" : "Giá quan sát và giá dự báo (USD)") : "Giá quan sát (USD)"}
           subtitle={result
@@ -748,6 +890,8 @@ function ForecastPanel({ mpn, isOnline, observations }: {
             data: comparison.data,
           }}
         />
+        {result && <ForecastAnalysisCard result={result} horizon={days} />}
+        </div>
       )}
       {!result && comparison.data.length === 0 && (
         <p className="text-sm text-muted-foreground">Chưa có giá quan sát trong 14 ngày gần nhất cho khu vực này.</p>
@@ -760,6 +904,37 @@ function ForecastPanel({ mpn, isOnline, observations }: {
         </p>
       )}
     </section>
+  );
+}
+
+function ForecastAnalysisCard({ result, horizon }: { result: ForecastResult; horizon: number }) {
+  const analysis = result.analysis;
+  const risk = analysis?.risk?.toLowerCase();
+  const high = ["cao", "high", "critical", "rat_cao"].includes(risk ?? "");
+  const medium = ["trung_binh", "medium"].includes(risk ?? "");
+  const low = ["thap", "low"].includes(risk ?? "");
+  const change = analysis?.price_change_pct;
+  return (
+    <aside className="space-y-3 rounded-md border bg-card p-3 text-sm" aria-label="Phân tích AI">
+      <h3 className="font-semibold">Phân tích AI</h3>
+      {(high || medium || low) && (
+        <p>Rủi ro thiếu hàng{" "}
+          <span className={high ? "rounded bg-red-100 px-2 py-1 text-red-800"
+            : medium ? "rounded bg-amber-100 px-2 py-1 text-amber-900"
+            : "rounded bg-green-100 px-2 py-1 text-green-800"}>
+            {high ? "Cao" : medium ? "Trung bình" : "Thấp"}
+          </span>
+        </p>
+      )}
+      {analysis?.days_to_zero != null && <p>Ước tính cạn kho sau {analysis.days_to_zero} ngày.</p>}
+      {change != null && <p>{change > 0 ? "+" : ""}{change}% trong {horizon} ngày tới.</p>}
+      <p className="text-muted-foreground">
+        {analysis?.alternative_region
+          ? `Gợi ý chuyển nguồn: ${analysis.alternative_region}`
+          : "Chưa có gợi ý chuyển nguồn."}
+      </p>
+      {!analysis && <p className="text-muted-foreground">Worker chưa trả thông tin rủi ro.</p>}
+    </aside>
   );
 }
 

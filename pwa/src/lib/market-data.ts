@@ -66,9 +66,9 @@ const MOCK_OBSERVATIONS: MarketObservation[] = MOCK_SUPPLIERS.flatMap(
         ).toISOString(),
       } satisfies MarketObservation;
     }),
-).filter((observation): observation is MarketObservation => observation !== null);
+).filter((observation) => observation !== null);
 
-export const IS_MOCK_MODE = import.meta.env.VITE_USE_MOCK !== "false";
+export const IS_MOCK_MODE = import.meta.env["VITE_USE_MOCK"] !== "false";
 
 export function getMockMarketHistory(mpn: string): MarketObservation[] {
   return mpn.trim().toUpperCase() === MOCK_MPN ? [...MOCK_OBSERVATIONS] : [];
@@ -96,7 +96,7 @@ export async function loadMarketHistory(
   let response: Response;
   try {
     response = await fetch(
-      getMarketHistoryUrl(mpn, options?.apiBaseUrl ?? import.meta.env.VITE_API_BASE_URL ?? ""),
+      getMarketHistoryUrl(mpn, options?.apiBaseUrl ?? import.meta.env["VITE_API_BASE_URL"] ?? ""),
       init,
     );
   } catch {
@@ -227,22 +227,22 @@ export function sortMarketObservations(
 
 function extractObservationList(payload: unknown): unknown[] {
   if (Array.isArray(payload)) return payload;
-  if (isRecord(payload) && Array.isArray(payload.items)) return payload.items;
-  if (isRecord(payload) && Array.isArray(payload.data)) return payload.data;
+  if (isRecord(payload) && Array.isArray(payload["items"])) return payload["items"];
+  if (isRecord(payload) && Array.isArray(payload["data"])) return payload["data"];
   throw new Error("Máy chủ trả về danh sách dữ liệu không hợp lệ.");
 }
 
 function normalizeObservation(value: unknown): MarketObservation {
   if (!isRecord(value)) throw new Error("Bản ghi dữ liệu không hợp lệ.");
 
-  const mpn = readText(value.mpn);
-  const supplier = readText(value.supplier);
-  const region = readText(value.region).toUpperCase();
-  const currency = readText(value.currency).toUpperCase();
-  const priceOriginal = readDecimal(value.price_original);
-  const priceUsd = readDecimal(value.price_usd);
-  const stockQty = Number(value.stock_qty);
-  const collectedAt = readText(value.collected_at);
+  const mpn = readText(value["mpn"]);
+  const supplier = readText(value["supplier"]);
+  const region = readText(value["region"]).toUpperCase();
+  const currency = readText(value["currency"]).toUpperCase();
+  const priceOriginal = readDecimal(value["price_original"]);
+  const priceUsd = readDecimal(value["price_usd"]);
+  const stockQty = Number(value["stock_qty"]);
+  const collectedAt = readText(value["collected_at"]);
 
   if (
     !mpn ||

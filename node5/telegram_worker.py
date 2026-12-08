@@ -10,7 +10,7 @@ def deliver_next(db, client: httpx.Client, endpoint: str, chat_id: str) -> bool:
     with db.transaction():
         alert = db.execute(
             """
-            SELECT mpn, supplier, region, currency, collected_at, stock_qty
+            SELECT mpn, supplier, region, currency, collected_at, stock_qty, kind, detail
             FROM stock_alerts
             WHERE telegram_pending
             ORDER BY detected_at
@@ -21,10 +21,12 @@ def deliver_next(db, client: httpx.Client, endpoint: str, chat_id: str) -> bool:
         if alert is None:
             return False
 
+        heading = "Cảnh báo giá" if alert["kind"] == "price_change" else "Cảnh báo tồn kho"
+        detail = alert["detail"] or f"Còn {alert['stock_qty']} linh kiện lúc phát hiện."
         text = (
-            f"Cảnh báo tồn kho: {alert['mpn']}\n"
+            f"{heading}: {alert['mpn']}\n"
             f"{alert['supplier']} · {alert['region']}\n"
-            f"Còn {alert['stock_qty']} linh kiện lúc phát hiện.\n"
+            f"{detail}\n"
             "https://dashboard.kyvydev.software"
         )
         try:
@@ -42,7 +44,7 @@ def deliver_next(db, client: httpx.Client, endpoint: str, chat_id: str) -> bool:
             UPDATE stock_alerts
             SET telegram_pending = false, telegram_sent_at = now()
             WHERE mpn = %(mpn)s AND supplier = %(supplier)s AND region = %(region)s
-              AND currency = %(currency)s AND collected_at = %(collected_at)s
+              AND currency = %(currency)s AND collected_at = %(collected_at)s AND kind = %(kind)s
             """,
             alert,
         )
