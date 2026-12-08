@@ -34,11 +34,17 @@ UPDATE_UPTIME = """
 
 
 def worker_endpoints() -> dict[str, str]:
-    urls = {"P3": os.getenv("P3_FORECAST_URL", "")}
-    p4_url = os.getenv("P4_WORKER_URL", "")
-    if p4_url and "mock-p4" not in p4_url:
-        urls["P4"] = p4_url
-    return {worker: url.strip().rstrip("/") for worker, url in urls.items() if url.strip()}
+    endpoints = {"P5": "http://127.0.0.1:8000/health"}
+    for worker, setting, path in (
+        ("P1", "P1_EXPORTER_URL", "/metrics"),
+        ("P2", "P2_EXPORTER_URL", "/metrics"),
+        ("P3", "P3_FORECAST_URL", "/health"),
+        ("P4", "P4_WORKER_URL", "/health"),
+    ):
+        url = os.getenv(setting, "").strip().rstrip("/")
+        if url and not (worker == "P4" and url == "http://mock-p4:8000"):
+            endpoints[worker] = f"{url}{path}"
+    return endpoints
 
 
 async def monitor_worker_uptime() -> None:
@@ -49,8 +55,8 @@ async def monitor_worker_uptime() -> None:
     async with httpx.AsyncClient(timeout=3) as client:
         async def probe(worker: str, url: str) -> dict:
             try:
-                result = await client.get(f"{url}/health")
-                healthy = result.status_code == 200
+                async with client.stream("GET", url) as result:
+                    healthy = result.status_code == 200
             except (httpx.RequestError, httpx.InvalidURL):
                 healthy = False
             return {"worker": worker, "healthy": healthy, "at": datetime.now(timezone.utc)}

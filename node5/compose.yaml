@@ -28,6 +28,8 @@ services:
       P4_WORKER_API_KEY: ${P4_WORKER_API_KEY:-}
       P4_FORECAST_ENABLED: ${P4_FORECAST_ENABLED:-true}
       P3_WORKER_URL: ${P3_WORKER_URL:-}
+      P1_EXPORTER_URL: ${P1_EXPORTER_URL:-http://100.64.68.21:9100}
+      P2_EXPORTER_URL: ${P2_EXPORTER_URL:-http://100.77.224.79:9100}
     depends_on:
       db:
         condition: service_healthy

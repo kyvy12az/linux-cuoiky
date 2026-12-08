@@ -416,7 +416,7 @@ function WorkerUptimePanel() {
   return (
     <section className="space-y-3 rounded-md border border-border bg-card p-4" aria-labelledby="worker-uptime-heading">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="worker-uptime-heading" className="font-semibold">Trạng thái worker AI</h2>
+        <h2 id="worker-uptime-heading" className="font-semibold">Trạng thái các node</h2>
         {!error && !!workers?.length && (
           <p className="text-sm text-muted-foreground">
             {workers.filter((worker) => worker.online === true).length}/{workers.length} có tín hiệu
@@ -425,17 +425,24 @@ function WorkerUptimePanel() {
       </div>
       {error ? <p role="alert" className="text-sm text-destructive">Không tải được trạng thái worker.</p>
         : workers === null ? <p role="status" className="text-sm">Đang tải trạng thái worker…</p>
-        : workers.length === 0 ? <p className="text-sm text-muted-foreground">Chưa cấu hình worker thật.</p>
+        : workers.length === 0 ? <p className="text-sm text-muted-foreground">Chưa cấu hình node để giám sát.</p>
         : (
           <ul className="grid gap-3 sm:grid-cols-2">
             {workers.map((worker) => (
               <li key={worker.worker} className="space-y-3 rounded-md border border-border p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-medium">Worker {worker.worker}</h3>
+                  <h3 className="font-medium">
+                    {worker.worker === "P5" ? "Node 5 · Điều phối" : `Node ${worker.worker.slice(1)}`}
+                  </h3>
                   <span className={worker.online === false ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
                     {worker.online === true ? "Đang phản hồi" : worker.online === false ? "Mất tín hiệu" : "Chưa có tín hiệu mới"}
                   </span>
                 </div>
+                <p className="text-xs text-muted-foreground">
+                  {worker.worker === "P1" || worker.worker === "P2"
+                    ? "Tín hiệu Node Exporter"
+                    : worker.worker === "P5" ? "Tín hiệu API Node 5" : "Tín hiệu API worker AI"}
+                </p>
                 <dl className="grid grid-cols-2 gap-2 text-sm">
                   <div><dt>Phiên hiện tại</dt><dd className="font-semibold">{worker.online ? formatUptime(worker.session_seconds) : "—"}</dd></div>
                   <div><dt>Tổng đã ghi nhận</dt><dd className="font-semibold">{formatUptime(worker.total_seconds)}</dd></div>
