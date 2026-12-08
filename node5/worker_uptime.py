@@ -11,8 +11,10 @@ logger = logging.getLogger(__name__)
 SAMPLE_INTERVAL = 15
 
 UPDATE_UPTIME = """
-    INSERT INTO ai_worker_uptime (worker, healthy, checked_at, last_seen_at)
+    WITH recorded AS (
+    INSERT INTO ai_worker_uptime (worker, healthy, checked_at, last_seen_at, session_started_at)
     VALUES (%(worker)s, %(healthy)s, %(at)s,
+            CASE WHEN %(healthy)s THEN %(at)s ELSE NULL END,
             CASE WHEN %(healthy)s THEN %(at)s ELSE NULL END)
     ON CONFLICT (worker) DO UPDATE SET
         total_seconds = ai_worker_uptime.total_seconds + CASE
@@ -28,8 +30,21 @@ UPDATE_UPTIME = """
             ELSE 0 END,
         healthy = EXCLUDED.healthy,
         checked_at = EXCLUDED.checked_at,
+        session_started_at = CASE
+            WHEN ai_worker_uptime.healthy AND EXCLUDED.healthy
+                 AND EXCLUDED.checked_at - ai_worker_uptime.checked_at <= interval '30 seconds'
+            THEN COALESCE(ai_worker_uptime.session_started_at, EXCLUDED.session_started_at)
+            ELSE EXCLUDED.session_started_at END,
         last_seen_at = COALESCE(EXCLUDED.last_seen_at, ai_worker_uptime.last_seen_at)
     WHERE EXCLUDED.checked_at > ai_worker_uptime.checked_at
+    RETURNING worker, session_started_at, last_seen_at
+    )
+    INSERT INTO ai_worker_sessions (worker, started_at, last_seen_at)
+    SELECT worker, session_started_at, last_seen_at
+    FROM recorded
+    WHERE session_started_at IS NOT NULL
+    ON CONFLICT (worker, started_at) DO UPDATE
+        SET last_seen_at = GREATEST(ai_worker_sessions.last_seen_at, EXCLUDED.last_seen_at)
 """
 
 

@@ -63,7 +63,7 @@ type LoadState = "loading" | "ready" | "error";
 export function MarketDashboard() {
   const [draftMpn, setDraftMpn] = useState(DEFAULT_MPN);
   const [currentMpn, setCurrentMpn] = useState(DEFAULT_MPN);
-  const [page, setPage] = useState<"dashboard" | "catalog">("dashboard");
+  const [page, setPage] = useState<"dashboard" | "catalog" | "workers">("dashboard");
   const [region, setRegion] = useState("ALL");
   const [days, setDays] = useState<number>(7);
   const [showHistory, setShowHistory] = useState(false);
@@ -170,9 +170,15 @@ export function MarketDashboard() {
             aria-current={page === "catalog" ? "page" : undefined} onClick={() => setPage("catalog")}>
             <Package aria-hidden="true" /> Linh kiện đã có dữ liệu
           </Button>
+          {!IS_MOCK_MODE && (
+            <Button variant={page === "workers" ? "default" : "ghost"} className="justify-start"
+              aria-current={page === "workers" ? "page" : undefined} onClick={() => setPage("workers")}>
+              <Cpu aria-hidden="true" /> Giám sát các node
+            </Button>
+          )}
         </nav>
         <main className="min-w-0 space-y-5 px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
-          {page === "catalog" ? (
+          {page === "workers" ? <WorkerUptimePanel /> : page === "catalog" ? (
             <ComponentCatalog onSelect={(mpn) => {
               setDraftMpn(mpn);
               setCurrentMpn(mpn);
@@ -339,7 +345,6 @@ export function MarketDashboard() {
           </>
         )}
         {!IS_MOCK_MODE && <StockAlerts key={`alerts-${currentMpn}`} mpn={currentMpn} isOnline={isOnline} />}
-        {!IS_MOCK_MODE && <WorkerUptimePanel />}
         <ForecastPanel key={currentMpn} mpn={currentMpn} isOnline={isOnline} observations={observations} />
             </>
           )}
@@ -385,6 +390,8 @@ type WorkerUptime = {
 function WorkerUptimePanel() {
   const [workers, setWorkers] = useState<WorkerUptime[] | null>(null);
   const [error, setError] = useState(false);
+  const [selectedWorker, setSelectedWorker] = useState("P1");
+  const selected = workers?.find((worker) => worker.worker === selectedWorker) ?? workers?.[0];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -414,6 +421,7 @@ function WorkerUptimePanel() {
   }, []);
 
   return (
+    <>
     <section className="space-y-3 rounded-md border border-border bg-card p-4" aria-labelledby="worker-uptime-heading">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="worker-uptime-heading" className="font-semibold">Trạng thái các node</h2>
@@ -434,8 +442,9 @@ function WorkerUptimePanel() {
                   <h3 className="font-medium">
                     {worker.worker === "P5" ? "Node 5 · Điều phối" : `Node ${worker.worker.slice(1)}`}
                   </h3>
-                  <span className={worker.online === false ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
-                    {worker.online === true ? "Đang phản hồi" : worker.online === false ? "Mất tín hiệu" : "Chưa có tín hiệu mới"}
+                  <span className={worker.online === true ? "text-sm font-medium text-green-700 dark:text-green-400"
+                    : worker.online === false ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
+                    {worker.online === true ? "Đang hoạt động" : worker.online === false ? "Mất tín hiệu" : "Chưa có tín hiệu mới"}
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -457,14 +466,102 @@ function WorkerUptimePanel() {
           </ul>
         )}
     </section>
+    {selected && (
+      <section className="min-w-0 space-y-3 rounded-md border border-border bg-card p-4" aria-labelledby="worker-sessions-heading">
+        <h2 id="worker-sessions-heading" className="font-semibold">Phiên chạy và tổng thời gian</h2>
+        <label className="flex flex-wrap items-center gap-2 text-sm">
+          Máy
+          <select className="rounded-md border bg-background px-3 py-2" value={selected.worker}
+            onChange={(event) => setSelectedWorker(event.target.value)}>
+            {workers?.map((worker) => (
+              <option key={worker.worker} value={worker.worker}>Node {worker.worker.slice(1)}</option>
+            ))}
+          </select>
+        </label>
+        <p className="text-sm">Tổng đã ghi nhận: <strong>{formatUptime(selected.total_seconds)}</strong></p>
+        <p className="text-sm text-muted-foreground">
+          Khi mất tín hiệu, bảng hiển thị lần phản hồi cuối. Phiên có nhãn “một phần” bắt đầu trước khi lưu lịch sử phiên.
+        </p>
+        <WorkerSessionTable key={selected.worker} worker={selected} />
+      </section>
+    )}
+    </>
+  );
+}
+
+type WorkerSession = {
+  started_at: string;
+  last_seen_at: string;
+  duration_seconds: number;
+  is_active: boolean;
+  is_partial: boolean;
+};
+
+function WorkerSessionTable({ worker }: { worker: WorkerUptime }) {
+  const [sessions, setSessions] = useState<WorkerSession[] | null>(null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function refresh() {
+      const response = await fetch(
+        `/api/v1/market/workers/${encodeURIComponent(worker.worker)}/sessions`,
+        { signal: controller.signal, cache: "no-store" },
+      );
+      if (!response.ok) throw new Error("Worker sessions unavailable");
+      const records: WorkerSession[] = await response.json();
+      if (!controller.signal.aborted) {
+        setSessions(records);
+        setError(false);
+      }
+    }
+    void refresh().catch(() => {
+      if (!controller.signal.aborted) setError(true);
+    });
+    return () => controller.abort();
+  }, [worker]);
+
+  if (error) return <p role="alert" className="text-sm text-destructive">Không tải được lịch sử phiên.</p>;
+  if (sessions === null) return <p role="status" className="text-sm">Đang tải lịch sử phiên…</p>;
+  if (!sessions.length) return <p className="text-sm text-muted-foreground">Chưa ghi nhận phiên chạy.</p>;
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[27rem] text-left text-sm">
+        <thead className="border-b border-border">
+          <tr>
+            <th scope="col" className="px-2 py-2">Bắt đầu</th>
+            <th scope="col" className="px-2 py-2">Kết thúc / tín hiệu cuối</th>
+            <th scope="col" className="px-2 py-2">Thời gian ghi nhận</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {sessions.map((session) => (
+            <tr key={session.started_at}>
+              <td className="px-2 py-2">
+                <time dateTime={session.started_at}>{formatDateTime(session.started_at)}</time>
+                {session.is_partial && <span className="text-muted-foreground"> · một phần</span>}
+              </td>
+              <td className="px-2 py-2">
+                {session.is_active ? <span className="text-green-700 dark:text-green-400">Đang chạy</span> :
+                  <time dateTime={session.last_seen_at}>{formatDateTime(session.last_seen_at)}</time>}
+              </td>
+              <td className="px-2 py-2">{formatUptime(session.duration_seconds)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
 function formatUptime(seconds: number) {
   if (seconds > 0 && seconds < 60) return "Dưới 1 phút";
   const totalMinutes = Math.floor(seconds / 60);
-  const hours = Math.floor(totalMinutes / 60);
-  return hours > 0 ? `${hours} giờ ${totalMinutes % 60} phút` : `${totalMinutes} phút`;
+  const totalHours = Math.floor(totalMinutes / 60);
+  const days = Math.floor(totalHours / 24);
+  if (days > 0) return `${days} ngày ${totalHours % 24} giờ ${totalMinutes % 60} phút`;
+  return totalHours > 0 ? `${totalHours} giờ ${totalMinutes % 60} phút` : `${totalMinutes} phút`;
 }
 
 function StockAlerts({ mpn, isOnline }: { mpn: string; isOnline: boolean }) {

@@ -90,6 +90,33 @@ class WorkerUptime(BaseModel):
     last_seen_at: AwareDatetime | None = None
 
 
+class WorkerSession(BaseModel):
+    started_at: AwareDatetime
+    last_seen_at: AwareDatetime
+    duration_seconds: float
+    is_active: bool
+    is_partial: bool
+
+
+@app.get("/api/v1/market/workers/{worker}/sessions", response_model=list[WorkerSession])
+def worker_sessions(worker: Literal["P1", "P2", "P3", "P4", "P5"], db: Database):
+    return db.execute(
+        """
+        SELECT s.started_at, s.last_seen_at,
+               EXTRACT(EPOCH FROM s.last_seen_at - s.started_at) AS duration_seconds,
+               s.is_partial,
+               COALESCE(u.healthy AND u.session_started_at = s.started_at
+                        AND u.checked_at >= now() - interval '45 seconds', false) AS is_active
+        FROM ai_worker_sessions s
+        LEFT JOIN ai_worker_uptime u USING (worker)
+        WHERE s.worker = %s
+        ORDER BY s.started_at DESC
+        LIMIT 100
+        """,
+        (worker,),
+    ).fetchall()
+
+
 @app.get("/api/v1/market/workers/status", response_model=list[WorkerUptime])
 def worker_status(db: Database):
     rows = db.execute(
