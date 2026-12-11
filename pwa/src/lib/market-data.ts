@@ -10,6 +10,7 @@ export interface MarketObservation {
   currency: string;
   price_usd: string;
   stock_qty: number;
+  pack_qty?: number;
   collected_at: string;
 }
 
@@ -239,8 +240,8 @@ function normalizeObservation(value: unknown): MarketObservation {
   const supplier = readText(value["supplier"]);
   const region = readText(value["region"]).toUpperCase();
   const currency = readText(value["currency"]).toUpperCase();
-  const priceOriginal = readDecimal(value["price_original"]);
-  const priceUsd = readDecimal(value["price_usd"]);
+  const priceOriginal = readDecimal(value["unit_price_original"] ?? value["price_original"]);
+  const priceUsd = readDecimal(value["unit_price_usd"] ?? value["price_usd"]);
   const stockQty = Number(value["stock_qty"]);
   const collectedAt = readText(value["collected_at"]);
 
@@ -267,6 +268,7 @@ function normalizeObservation(value: unknown): MarketObservation {
     currency,
     price_usd: priceUsd,
     stock_qty: stockQty,
+    pack_qty: typeof value["pack_qty"] === "number" ? value["pack_qty"] : 1,
     collected_at: collectedAt,
   };
 }

@@ -6,6 +6,18 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getMockMarketHistory, IS_MOCK_MODE, MOCK_MPN, REGIONS } from "@/lib/market-data";
 
+export const COMPONENT_GROUPS = {
+  ics: "Vi mạch và vi điều khiển",
+  discrete: "Bán dẫn rời",
+  passive: "Linh kiện thụ động",
+  sensors_modules: "Cảm biến và module",
+  optoelectronics: "Linh kiện quang điện",
+  electromechanical_connectors: "Cơ điện và kết nối",
+  pc: "Phần cứng PC",
+} as const;
+
+const COMPONENT_GROUPS_KEYS = Object.keys(COMPONENT_GROUPS) as (keyof typeof COMPONENT_GROUPS)[];
+
 const catalogSchema = z.array(z.object({
   mpn: z.string(),
   observation_count: z.number().int().positive(),
@@ -13,6 +25,7 @@ const catalogSchema = z.array(z.object({
   last_collected_at: z.iso.datetime({ offset: true }),
   name: z.string().nullish(),
   category: z.string().nullish(),
+  component_group: z.enum(COMPONENT_GROUPS_KEYS).nullish(),
   image_url: z.string().nullish(),
   latest_price_usd: z.coerce.number().optional(),
   min_price_usd: z.coerce.number().optional(),
@@ -34,14 +47,15 @@ const collectedTime = new Intl.DateTimeFormat("vi-VN", {
   timeZone: "Asia/Ho_Chi_Minh",
 });
 
-export async function loadCatalog(signal: AbortSignal, query = "", region = ""): Promise<z.infer<typeof catalogSchema>> {
+export async function loadCatalog(signal: AbortSignal, query = "", region = "", group = ""): Promise<z.infer<typeof catalogSchema>> {
   if (IS_MOCK_MODE) {
     const records = getMockMarketHistory(MOCK_MPN).filter((record) => !region || record.region === region);
-    if (!records.length) return [];
+    if (!records.length || (group && group !== "ics")) return [];
     return catalogSchema.parse([{
       mpn: MOCK_MPN,
       name: "IC hạ áp điều chỉnh LM2596",
       category: "IC nguồn",
+      component_group: "ics",
       observation_count: records.length,
       regions: [...new Set(records.map((record) => record.region))].sort(),
       last_collected_at: records.map((record) => record.collected_at).sort().at(-1),
@@ -51,6 +65,7 @@ export async function loadCatalog(signal: AbortSignal, query = "", region = ""):
   const params = new URLSearchParams();
   if (query) params.set("q", query);
   if (region) params.set("region", region);
+  if (group) params.set("component_group", group);
   const suffix = params.size ? `?${params}` : "";
   const response = await fetch(`${base}/api/v1/market/components${suffix}`, { cache: "no-store", signal });
   if (!response.ok) throw new Error("Không tải được danh sách linh kiện.");
@@ -76,17 +91,16 @@ export function ComponentCatalog({ onSelect }: { onSelect: (mpn: string) => void
 
   useEffect(() => {
     const controller = new AbortController();
-    void loadCatalog(controller.signal, "", region).then(
+    void loadCatalog(controller.signal, "", region, category).then(
       (data) => { if (!controller.signal.aborted) setItems(data); },
       () => { if (!controller.signal.aborted) setError(true); },
     );
     return () => controller.abort();
-  }, [reloadCount, region]);
+  }, [reloadCount, region, category]);
 
-  const categories = [...new Set((items ?? []).flatMap((item) => item.category ? [item.category] : []))].sort();
   const matches = items?.filter((item) =>
     (!region || item.regions.some((value) => value === region))
-    && (!category || item.category === category)
+    && (!category || item.component_group === category)
     && searchKey(`${item.mpn} ${item.name ?? ""} ${item.category ?? ""}`).includes(searchKey(query.trim())),
   );
   matches?.sort((a, b) => {
@@ -104,21 +118,21 @@ export function ComponentCatalog({ onSelect }: { onSelect: (mpn: string) => void
       <h1 id="catalog-heading" className="text-2xl font-semibold">Linh kiện đã có dữ liệu</h1>
       <div className="flex flex-wrap items-end gap-3">
         <label className="grid min-w-0 gap-1 text-sm">
-          Lọc theo mã MPN
+          Lọc theo mã hoặc tên
           <Input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder="Mã, tên hoặc nhóm" />
         </label>
         <label className="grid gap-1 text-sm">Khu vực
           <select className="rounded-md border bg-background px-3 py-2" value={region}
-            onChange={(event) => { setRegion(event.target.value); setItems(null); setError(false); setCategory(""); setPage(1); }}>
+            onChange={(event) => { setRegion(event.target.value); setItems(null); setError(false); setPage(1); }}>
             <option value="">Tất cả</option>
             {REGIONS.map((value) => <option key={value}>{value}</option>)}
           </select>
         </label>
         <label className="grid gap-1 text-sm">Nhóm linh kiện
           <select className="rounded-md border bg-background px-3 py-2" value={category}
-            onChange={(event) => { setCategory(event.target.value); setPage(1); }}>
+            onChange={(event) => { setCategory(event.target.value); setItems(null); setError(false); setPage(1); }}>
             <option value="">Tất cả</option>
-            {categories.map((value) => <option key={value}>{value}</option>)}
+            {Object.entries(COMPONENT_GROUPS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
         <label className="grid gap-1 text-sm">Sắp xếp
@@ -153,7 +167,9 @@ export function ComponentCatalog({ onSelect }: { onSelect: (mpn: string) => void
                 </span>
                 <span className="break-words font-semibold">{item.name || item.mpn}</span>
                 <span className="break-all font-mono text-sm">{item.mpn}</span>
-                {item.category && <span className="text-sm text-muted-foreground">{item.category}</span>}
+                {(item.category || item.component_group) && <span className="text-sm text-muted-foreground">
+                  {item.category || (item.component_group && COMPONENT_GROUPS[item.component_group])}
+                </span>}
                 <span className="text-sm">{item.regions.join(", ")} · {item.observation_count} bản ghi</span>
                 <span className="text-xs text-muted-foreground">
                   <time dateTime={item.last_collected_at}>{collectedTime.format(new Date(item.last_collected_at))}</time>

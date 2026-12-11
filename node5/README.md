@@ -10,6 +10,30 @@ P1 và P2 gửi từng bản ghi giá và tồn kho đến Node 5 qua Tailscale.
 | Thử gọi API bằng Swagger | `GET /docs` |
 | Lấy đặc tả OpenAPI từ dịch vụ | `GET /openapi.json` |
 
+## Nhóm linh kiện và quy cách đóng gói
+
+P1/P2 gửi thêm các trường tùy chọn sau qua API ingest hiện tại.
+
+| Trường | Quy ước |
+| --- | --- |
+| `component_group` | `ics`, `discrete`, `passive`, `sensors_modules`, `optoelectronics`, `electromechanical_connectors`, `pc` |
+| `category` | Danh mục chi tiết bằng chữ, ví dụ `Tụ điện`, `Cảm biến nhiệt độ` hoặc `SSD NVMe`. Node 5 suy ra nhóm từ các danh mục nhận diện được nếu thiếu `component_group`. |
+| `pack_qty` | Số đơn vị lẻ trong quy cách được báo giá. Mặc định là 1. |
+| `price_original`, `price_usd` | Giá của cả quy cách. Nếu nguồn đã cho giá mỗi đơn vị lẻ, gửi `pack_qty: 1`. |
+| `stock_qty` | Tổng số đơn vị lẻ còn trong kho, ví dụ 7 gói × 10 cái thì gửi 70. |
+
+Ví dụ tụ điện bán theo gói 10, giá 2 USD/gói và còn 7 gói thì gửi
+`"component_group": "passive", "category": "Tụ điện", "pack_qty": 10, "price_usd": "2.00", "stock_qty": 70`
+cùng các trường bắt buộc. API lịch sử trả thêm `unit_price_original` và `unit_price_usd`. Dashboard, dự báo và so sánh biến động dùng giá mỗi đơn vị lẻ. Mỗi nguồn gửi một báo giá đại diện cho mỗi MPN/khu vực/tiền tệ ở mỗi mốc thu thập.
+
+Ngưỡng tồn kho tuyệt đối là dưới 3 đơn vị cho phần cứng PC, dưới 100 cho linh kiện thụ động và từ 10 trở xuống cho các nhóm còn lại. Cảnh báo giảm tồn kho và biến động giá vẫn áp dụng riêng. Bộ lọc danh sách dùng `GET /api/v1/market/components?component_group=passive`.
+
+Với database đang chạy đã áp dụng migration 006, chạy migration 007 trước khi dựng lại API.
+
+```bash
+sudo docker compose exec -T db psql -v ON_ERROR_STOP=1 -U market -d market < migrations/007_component_groups_and_packs.sql
+```
+
 ## JSON mẫu
 
 Hai ví dụ dùng dữ liệu giả lập cho cùng mã `LM2596S-ADJ`. Gửi mỗi JSON bằng một yêu cầu riêng với header `Content-Type: application/json`.

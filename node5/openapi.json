@@ -29,7 +29,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MarketObservation-Input"
+                "$ref": "#/components/schemas/MarketIngest"
               }
             }
           },
@@ -94,7 +94,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/MarketObservation-Output"
+                    "$ref": "#/components/schemas/MarketHistoryObservation"
                   },
                   "title": "Response Market History Api V1 Market  Mpn  History Get"
                 }
@@ -129,112 +129,6 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
-      },
-      "MarketObservation-Input": {
-        "properties": {
-          "mpn": {
-            "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Mpn",
-            "examples": [
-              "LM2596S-ADJ"
-            ]
-          },
-          "supplier": {
-            "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Supplier",
-            "examples": [
-              "Demo US"
-            ]
-          },
-          "region": {
-            "type": "string",
-            "enum": [
-              "US",
-              "EU",
-              "CN",
-              "JP",
-              "VN"
-            ],
-            "title": "Region",
-            "examples": [
-              "US"
-            ]
-          },
-          "price_original": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
-              }
-            ],
-            "title": "Price Original",
-            "examples": [
-              "1.25"
-            ]
-          },
-          "currency": {
-            "type": "string",
-            "pattern": "^[A-Z]{3}$",
-            "title": "Currency",
-            "examples": [
-              "USD"
-            ]
-          },
-          "price_usd": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
-              }
-            ],
-            "title": "Price Usd",
-            "examples": [
-              "1.25"
-            ]
-          },
-          "stock_qty": {
-            "type": "integer",
-            "maximum": 2147483647.0,
-            "minimum": 0.0,
-            "title": "Stock Qty",
-            "examples": [
-              120
-            ]
-          },
-          "collected_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Collected At",
-            "examples": [
-              "2026-11-29T09:00:00Z"
-            ]
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "mpn",
-          "supplier",
-          "region",
-          "price_original",
-          "currency",
-          "price_usd",
-          "stock_qty",
-          "collected_at"
-        ],
-        "title": "MarketObservation"
       },
       "MarketObservation-Output": {
         "properties": {
@@ -310,6 +204,13 @@
             "examples": [
               "2026-11-29T09:00:00Z"
             ]
+          },
+          "pack_qty": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "title": "Pack Qty",
+            "default": 1
           }
         },
         "additionalProperties": false,
@@ -358,6 +259,283 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "MarketIngest": {
+        "properties": {
+          "mpn": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Mpn",
+            "examples": [
+              "LM2596S-ADJ"
+            ]
+          },
+          "supplier": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Supplier",
+            "examples": [
+              "Demo US"
+            ]
+          },
+          "region": {
+            "type": "string",
+            "enum": [
+              "US",
+              "EU",
+              "CN",
+              "JP",
+              "VN"
+            ],
+            "title": "Region",
+            "examples": [
+              "US"
+            ]
+          },
+          "price_original": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              }
+            ],
+            "title": "Price Original",
+            "examples": [
+              "1.25"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "examples": [
+              "USD"
+            ]
+          },
+          "price_usd": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              }
+            ],
+            "title": "Price Usd",
+            "examples": [
+              "1.25"
+            ]
+          },
+          "stock_qty": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Stock Qty",
+            "examples": [
+              120
+            ]
+          },
+          "collected_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Collected At",
+            "examples": [
+              "2026-11-29T09:00:00Z"
+            ]
+          },
+          "pack_qty": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "title": "Pack Qty",
+            "default": 1
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 250
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 2083
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "component_group": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ics",
+                  "discrete",
+                  "passive",
+                  "sensors_modules",
+                  "optoelectronics",
+                  "electromechanical_connectors",
+                  "pc"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component Group"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mpn",
+          "supplier",
+          "region",
+          "price_original",
+          "currency",
+          "price_usd",
+          "stock_qty",
+          "collected_at"
+        ],
+        "title": "MarketIngest"
+      },
+      "MarketHistoryObservation": {
+        "properties": {
+          "mpn": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Mpn",
+            "examples": [
+              "LM2596S-ADJ"
+            ]
+          },
+          "supplier": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Supplier",
+            "examples": [
+              "Demo US"
+            ]
+          },
+          "region": {
+            "type": "string",
+            "enum": [
+              "US",
+              "EU",
+              "CN",
+              "JP",
+              "VN"
+            ],
+            "title": "Region",
+            "examples": [
+              "US"
+            ]
+          },
+          "price_original": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Price Original",
+            "examples": [
+              "1.25"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "examples": [
+              "USD"
+            ]
+          },
+          "price_usd": {
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Price Usd",
+            "examples": [
+              "1.25"
+            ]
+          },
+          "stock_qty": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Stock Qty",
+            "examples": [
+              120
+            ]
+          },
+          "collected_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Collected At",
+            "examples": [
+              "2026-11-29T09:00:00Z"
+            ]
+          },
+          "pack_qty": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "title": "Pack Qty",
+            "default": 1
+          },
+          "unit_price_original": {
+            "type": "string",
+            "title": "Unit Price Original"
+          },
+          "unit_price_usd": {
+            "type": "string",
+            "title": "Unit Price Usd"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mpn",
+          "supplier",
+          "region",
+          "price_original",
+          "currency",
+          "price_usd",
+          "stock_qty",
+          "collected_at",
+          "unit_price_original",
+          "unit_price_usd"
+        ],
+        "title": "MarketHistoryObservation"
       }
     }
   }

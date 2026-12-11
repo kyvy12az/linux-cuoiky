@@ -21,7 +21,7 @@ import {
 } from "recharts";
 
 import { Button } from "@/components/ui/button";
-import { ComponentCatalog, loadCatalog } from "@/components/component-catalog";
+import { COMPONENT_GROUPS, ComponentCatalog, loadCatalog } from "@/components/component-catalog";
 import { Input } from "@/components/ui/input";
 import { usePwa } from "@/hooks/use-pwa";
 import { compareForecast, loadForecast, loadSavedForecasts, type ForecastResult, type SavedForecast } from "@/lib/forecast";
@@ -62,6 +62,7 @@ type LoadState = "loading" | "ready" | "error";
 
 export function MarketDashboard() {
   const [draftMpn, setDraftMpn] = useState(DEFAULT_MPN);
+  const [searchGroup, setSearchGroup] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<{ mpn: string; name: string | null }[]>([]);
   const [currentMpn, setCurrentMpn] = useState(DEFAULT_MPN);
@@ -77,13 +78,13 @@ export function MarketDashboard() {
 
   useEffect(() => {
     const query = draftMpn.trim();
-    if (!searchOpen || query.length < 2) return;
+    if (!searchOpen || (!searchGroup && query.length < 2)) return;
     const controller = new AbortController();
     async function search() {
       try {
-        const matches = await loadCatalog(controller.signal, query);
+        const matches = await loadCatalog(controller.signal, query, "", searchGroup);
         if (controller.signal.aborted) return;
-        if (matches.length || IS_MOCK_MODE || query.length < 3) {
+        if (matches.length || searchGroup || IS_MOCK_MODE || query.length < 3) {
           setSuggestions(matches.slice(0, 8).map(({ mpn, name }) => ({ mpn, name: name ?? null })));
           return;
         }
@@ -104,7 +105,7 @@ export function MarketDashboard() {
     }
     const timer = setTimeout(() => void search(), 350);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [draftMpn, searchOpen]);
+  }, [draftMpn, searchOpen, searchGroup]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -152,7 +153,7 @@ export function MarketDashboard() {
     const text = draftMpn.trim().toUpperCase();
     const exact = suggestions.find(({ mpn }) => mpn === text);
     if (exact || suggestions.length === 1) openComponent(exact?.mpn ?? suggestions[0]?.mpn ?? text);
-    else if (/^[A-Z0-9][A-Z0-9._/+\-]*$/.test(text) && !suggestions.length) openComponent(text);
+    else if (/^[A-Z0-9][A-Z0-9._/+\-]*$/.test(text) && !suggestions.length && !searchGroup) openComponent(text);
   }
 
   function openComponent(mpn: string, selectedRegion?: string) {
@@ -242,37 +243,54 @@ export function MarketDashboard() {
             </p>
           </div>
 
-          <form onSubmit={submitSearch} className="relative flex min-w-0 gap-2" role="search">
-            <label htmlFor="mpn" className="sr-only">
-              Tra cứu mã MPN
+          <div className="grid gap-2">
+            <label className="grid gap-1 text-sm">
+              Nhóm linh kiện
+              <select className="h-10 rounded-md border bg-background px-3" value={searchGroup}
+                onChange={(event) => {
+                  const group = event.target.value;
+                  setSearchGroup(group);
+                  setSuggestions([]);
+                  setDraftMpn("");
+                  setSearchOpen(Boolean(group));
+                }}>
+                <option value="">Tất cả nhóm</option>
+                {Object.entries(COMPONENT_GROUPS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
             </label>
-            <Input
-              id="mpn"
-              aria-label="Mã hoặc tên linh kiện"
-              value={draftMpn}
-              onChange={(event) => { setDraftMpn(event.target.value); setSuggestions([]); setSearchOpen(true); }}
-              onKeyDown={(event) => { if (event.key === "Escape") setSearchOpen(false); }}
-              placeholder="Ví dụ: IC hạ áp, STM32F103"
-              maxLength={200}
-              autoComplete="off"
-              className="h-10 min-w-0"
-            />
-            <Button type="submit" className="h-10 shrink-0 px-3 sm:px-4">
-              <Search aria-hidden="true" />
-              <span className="hidden sm:inline">Tra cứu</span>
-              <span className="sr-only sm:hidden">Tra cứu</span>
-            </Button>
-            {searchOpen && suggestions.length > 0 && (
-              <ul aria-label="Mã linh kiện gợi ý" className="absolute inset-x-0 top-full z-20 mt-1 rounded-md border bg-popover p-1 shadow-lg">
-                {suggestions.map(({ mpn, name }) => (
-                  <li key={mpn}><button type="button" className="w-full rounded px-3 py-2 text-left text-sm hover:bg-muted"
-                    onClick={() => openComponent(mpn)}>
-                    <strong>{mpn}</strong>{name && <span className="ml-2 text-muted-foreground">{name}</span>}
-                  </button></li>
-                ))}
-              </ul>
-            )}
-          </form>
+            <form onSubmit={submitSearch} className="relative flex min-w-0 gap-2" role="search">
+              <label htmlFor="mpn" className="sr-only">
+                Tra cứu mã MPN
+              </label>
+              <Input
+                id="mpn"
+                aria-label="Mã hoặc tên linh kiện"
+                value={draftMpn}
+                onChange={(event) => { setDraftMpn(event.target.value); setSuggestions([]); setSearchOpen(true); }}
+                onFocus={() => { if (searchGroup) setSearchOpen(true); }}
+                onKeyDown={(event) => { if (event.key === "Escape") setSearchOpen(false); }}
+                placeholder="Ví dụ: IC hạ áp, STM32F103"
+                maxLength={200}
+                autoComplete="off"
+                className="h-10 min-w-0"
+              />
+              <Button type="submit" className="h-10 shrink-0 px-3 sm:px-4">
+                <Search aria-hidden="true" />
+                <span className="hidden sm:inline">Tra cứu</span>
+                <span className="sr-only sm:hidden">Tra cứu</span>
+              </Button>
+              {searchOpen && suggestions.length > 0 && (
+                <ul aria-label="Mã linh kiện gợi ý" className="absolute inset-x-0 top-full z-20 mt-1 rounded-md border bg-popover p-1 shadow-lg">
+                  {suggestions.map(({ mpn, name }) => (
+                    <li key={mpn}><button type="button" className="w-full rounded px-3 py-2 text-left text-sm hover:bg-muted"
+                      onClick={() => openComponent(mpn)}>
+                      <strong>{mpn}</strong>{name && <span className="ml-2 text-muted-foreground">{name}</span>}
+                    </button></li>
+                  ))}
+                </ul>
+              )}
+            </form>
+          </div>
         </section>
 
         <section className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
@@ -1074,8 +1092,8 @@ function ObservationTable({ rows }: { rows: MarketObservation[] }) {
             <tr>
               <th className="w-[22%] px-4 py-2.5 font-semibold">Nhà cung cấp</th>
               <th className="w-[11%] px-3 py-2.5 font-semibold">Khu vực</th>
-              <th className="w-[18%] px-3 py-2.5 font-semibold">Giá gốc</th>
-              <th className="w-[15%] px-3 py-2.5 font-semibold">Giá USD</th>
+              <th className="w-[18%] px-3 py-2.5 font-semibold">Giá gốc/đơn vị</th>
+              <th className="w-[15%] px-3 py-2.5 font-semibold">USD/đơn vị</th>
               <th className="w-[14%] px-3 py-2.5 font-semibold">Tồn kho</th>
               <th className="w-[20%] px-3 py-2.5 font-semibold">Cập nhật</th>
             </tr>
@@ -1083,7 +1101,10 @@ function ObservationTable({ rows }: { rows: MarketObservation[] }) {
           <tbody>
             {rows.map((row) => (
               <tr key={observationKey(row)} className="border-t border-border">
-                <td className="truncate px-4 py-3 font-medium">{row.supplier}</td>
+                <td className="truncate px-4 py-3 font-medium">
+                  {row.supplier}
+                  {(row.pack_qty ?? 1) > 1 && <div className="text-xs text-muted-foreground">Quy cách {row.pack_qty} đơn vị</div>}
+                </td>
                 <td className="px-3 py-3">
                   <span className="rounded-md bg-secondary px-2 py-1 text-xs font-semibold text-secondary-foreground">
                     {row.region}
@@ -1113,18 +1134,19 @@ function ObservationTable({ rows }: { rows: MarketObservation[] }) {
             <div className="mb-3 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="truncate font-semibold">{row.supplier}</h3>
+                {(row.pack_qty ?? 1) > 1 && <p className="text-xs text-muted-foreground">Quy cách {row.pack_qty} đơn vị</p>}
                 <span className="mt-1 inline-block rounded-md bg-secondary px-2 py-0.5 text-xs font-semibold text-secondary-foreground">
                   {row.region}
                 </span>
               </div>
               <div className="shrink-0 text-right">
-                <p className="text-[11px] text-muted-foreground">Giá USD</p>
+                <p className="text-[11px] text-muted-foreground">USD/đơn vị</p>
                 <p className="font-semibold tabular-nums">{formatCurrency(row.price_usd, "USD")}</p>
               </div>
             </div>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
               <div>
-                <dt className="text-xs text-muted-foreground">Giá gốc</dt>
+                <dt className="text-xs text-muted-foreground">Giá gốc/đơn vị</dt>
                 <dd className="mt-0.5 truncate tabular-nums">{formatCurrency(row.price_original, row.currency)}</dd>
               </div>
               <div>

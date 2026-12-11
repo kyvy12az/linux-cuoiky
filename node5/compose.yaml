@@ -16,6 +16,7 @@ services:
       - ./migrations/004_worker_uptime.sql:/docker-entrypoint-initdb.d/050-worker-uptime.sql:ro
       - ./migrations/005_worker_sessions.sql:/docker-entrypoint-initdb.d/060-worker-sessions.sql:ro
       - ./migrations/006_market_experience.sql:/docker-entrypoint-initdb.d/070-market-experience.sql:ro
+      - ./migrations/007_component_groups_and_packs.sql:/docker-entrypoint-initdb.d/080-component-groups-and-packs.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U market -d market"]
       interval: 3s

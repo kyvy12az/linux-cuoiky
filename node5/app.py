@@ -30,6 +30,10 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Node 5 – Market API", version="0.1.0", lifespan=lifespan)
 app.include_router(ai_router)
 Region = Literal["US", "EU", "CN", "JP", "VN"]
+ComponentGroup = Literal[
+    "ics", "discrete", "passive", "sensors_modules", "optoelectronics",
+    "electromechanical_connectors", "pc",
+]
 Price = Annotated[Decimal, Field(ge=0, allow_inf_nan=False)]
 
 
@@ -43,7 +47,13 @@ class MarketObservation(BaseModel):
     currency: str = Field(pattern=r"^[A-Z]{3}$", examples=["USD"])
     price_usd: Price = Field(examples=["1.25"])
     stock_qty: int = Field(ge=0, le=2147483647, examples=[120])
+    pack_qty: int = Field(default=1, ge=1, le=2147483647)
     collected_at: AwareDatetime = Field(examples=["2026-11-29T09:00:00Z"])
+
+
+class MarketHistoryObservation(MarketObservation):
+    unit_price_original: Price
+    unit_price_usd: Price
 
 
 class StockAlert(BaseModel):
@@ -62,6 +72,7 @@ class MarketIngest(MarketObservation):
     name: str | None = Field(default=None, max_length=250)
     category: str | None = Field(default=None, max_length=100)
     image_url: HttpUrl | None = None
+    component_group: ComponentGroup | None = None
 
 
 class MarketComponent(BaseModel):
@@ -72,6 +83,7 @@ class MarketComponent(BaseModel):
     name: str | None = None
     category: str | None = None
     image_url: str | None = None
+    component_group: ComponentGroup | None = None
     latest_price_usd: Decimal
     min_price_usd: Decimal
     alert: bool
@@ -220,7 +232,7 @@ def forecast_observations(db: Database, request: ForecastRequest) -> list[dict]:
     rows = db.execute(
         """
         SELECT mpn, supplier, region, price_original, currency, price_usd, stock_qty, collected_at
-        FROM price_stock_timeseries
+        FROM market_unit_observations
         WHERE mpn = %s AND region = %s AND price_usd > 0 AND collected_at <= now()
         ORDER BY collected_at DESC, supplier, currency
         LIMIT 500
@@ -240,7 +252,7 @@ def forecast_observations(db: Database, request: ForecastRequest) -> list[dict]:
 
 @app.get("/health")
 def health(db: Database):
-    db.execute("SELECT 1 FROM price_stock_timeseries LIMIT 1")
+    db.execute("SELECT 1 FROM market_unit_observations LIMIT 1")
     return {"status": "ok", "database": "ok"}
 
 
@@ -251,35 +263,39 @@ def ingest_market(observation: MarketIngest, db: Database):
     row = db.execute(
         """
         INSERT INTO price_stock_timeseries
-            (mpn, supplier, region, price_original, currency, price_usd, stock_qty, collected_at)
+            (mpn, supplier, region, price_original, currency, price_usd, stock_qty, collected_at, pack_qty)
         VALUES (%(mpn)s, %(supplier)s, %(region)s, %(price_original)s,
-                %(currency)s, %(price_usd)s, %(stock_qty)s, %(collected_at)s)
+                %(currency)s, %(price_usd)s, %(stock_qty)s, %(collected_at)s, %(pack_qty)s)
         ON CONFLICT (mpn, collected_at, supplier, region, currency) DO UPDATE
         SET price_original = EXCLUDED.price_original,
             price_usd = EXCLUDED.price_usd,
-            stock_qty = EXCLUDED.stock_qty
-        RETURNING mpn, supplier, region, price_original, currency, price_usd, stock_qty, collected_at
+            stock_qty = EXCLUDED.stock_qty,
+            pack_qty = EXCLUDED.pack_qty
+        RETURNING mpn, supplier, region, price_original, currency, price_usd, stock_qty, collected_at, pack_qty
         """,
         values,
     ).fetchone()
-    if observation.name or observation.category or observation.image_url:
+    if observation.name or observation.category or observation.image_url or observation.component_group:
         db.execute(
             """
-            INSERT INTO component_metadata (mpn, name, category, image_url)
-            VALUES (%s, %s, %s, %s)
+            INSERT INTO component_metadata (mpn, name, category, image_url, component_group)
+            VALUES (%(mpn)s, %(name)s, %(category)s, %(image_url)s,
+                    COALESCE(%(component_group)s, market_component_group(%(category)s)))
             ON CONFLICT (mpn) DO UPDATE SET
                 name = COALESCE(EXCLUDED.name, component_metadata.name),
                 category = COALESCE(EXCLUDED.category, component_metadata.category),
-                image_url = COALESCE(EXCLUDED.image_url, component_metadata.image_url)
+                image_url = COALESCE(EXCLUDED.image_url, component_metadata.image_url),
+                component_group = COALESCE(EXCLUDED.component_group, component_metadata.component_group)
             """,
-            (values["mpn"], observation.name or None, observation.category or None,
-             str(observation.image_url) if observation.image_url else None),
+            {**values, "name": observation.name or None, "category": observation.category or None,
+             "image_url": str(observation.image_url) if observation.image_url else None},
         )
+    values["unit_price_usd"] = observation.price_usd / observation.pack_qty
     db.execute(
         """
         WITH history AS (
             SELECT collected_at, price_usd, stock_qty
-            FROM price_stock_timeseries
+            FROM market_unit_observations
             WHERE mpn = %(mpn)s AND supplier = %(supplier)s AND region = %(region)s
               AND currency = %(currency)s
               AND collected_at >= %(collected_at)s - interval '7 days'
@@ -293,10 +309,12 @@ def ingest_market(observation: MarketIngest, db: Database):
                     ORDER BY collected_at LIMIT 1) AS price_7d
             FROM history
         ), change AS (
-            SELECT avg_stock,
-                CASE WHEN ABS(%(price_usd)s / price_24h - 1) >= ABS(%(price_usd)s / price_7d - 1)
-                    THEN %(price_usd)s / price_24h - 1
-                    ELSE %(price_usd)s / price_7d - 1 END AS price_change
+            SELECT avg_stock, market_low_stock_limit((
+                    SELECT component_group FROM component_metadata WHERE mpn = %(mpn)s
+                )) AS low_stock_limit,
+                CASE WHEN ABS(%(unit_price_usd)s / price_24h - 1) >= ABS(%(unit_price_usd)s / price_7d - 1)
+                    THEN %(unit_price_usd)s / price_24h - 1
+                    ELSE %(unit_price_usd)s / price_7d - 1 END AS price_change
             FROM baseline
         )
         INSERT INTO stock_alerts (mpn, supplier, region, currency, collected_at, stock_qty, kind, detail)
@@ -305,12 +323,12 @@ def ingest_market(observation: MarketIngest, db: Database):
         FROM change
         CROSS JOIN LATERAL (VALUES
             ('low_stock', 'Tồn kho còn ' || %(stock_qty)s || ' linh kiện',
-              %(stock_qty)s <= 10),
+              %(stock_qty)s <= low_stock_limit),
             ('stock_drop', 'Tồn kho giảm hơn 50%% so với trung bình 7 ngày',
-              %(stock_qty)s > 10 AND %(stock_qty)s < avg_stock / 2),
+              %(stock_qty)s > low_stock_limit AND %(stock_qty)s < avg_stock / 2),
             ('price_change', 'Giá thay đổi ' ||
               ROUND(100 * price_change, 1) || '%% so với mốc 24 giờ–7 ngày',
-              %(price_usd)s > 0 AND ABS(price_change) >= 0.10)
+              %(unit_price_usd)s > 0 AND ABS(price_change) >= 0.10)
         ) AS alert(kind, detail, triggered)
         WHERE alert.triggered AND %(collected_at)s <= now()
         ON CONFLICT DO NOTHING
@@ -323,31 +341,33 @@ def ingest_market(observation: MarketIngest, db: Database):
 
 @app.get("/api/v1/market/components", response_model=list[MarketComponent])
 def market_components(
-    db: Database, q: str = Query(default="", max_length=200), region: Region | None = None
+    db: Database, q: str = Query(default="", max_length=200), region: Region | None = None,
+    component_group: ComponentGroup | None = None,
 ):
     search = q.strip()
     return db.execute(
         """
         WITH matching AS (
-            SELECT p.*, m.name, m.category, m.image_url
-            FROM price_stock_timeseries p LEFT JOIN component_metadata m USING (mpn)
-            WHERE p.collected_at <= now() AND (%s::text IS NULL OR p.region = %s) AND (
+            SELECT p.*, m.name, m.category, m.image_url, m.component_group
+            FROM market_unit_observations p LEFT JOIN component_metadata m USING (mpn)
+            WHERE p.collected_at <= now() AND (%s::text IS NULL OR p.region = %s)
+              AND (%s::text IS NULL OR m.component_group = %s) AND (
                 %s = '' OR strpos(lower(p.mpn), lower(%s)) > 0
                 OR strpos(lower(unaccent(COALESCE(m.name, ''))), lower(unaccent(%s))) > 0
                 OR strpos(lower(unaccent(COALESCE(m.category, ''))), lower(unaccent(%s))) > 0)
         ), latest AS (
-            SELECT DISTINCT ON (mpn, region, supplier, currency) mpn, stock_qty
+            SELECT DISTINCT ON (mpn, region, supplier, currency) mpn, stock_qty, component_group
             FROM matching
             ORDER BY mpn, region, supplier, currency, collected_at DESC
         ), low AS (
-            SELECT mpn, BOOL_OR(stock_qty <= 10) AS flagged FROM latest GROUP BY mpn
+            SELECT mpn, BOOL_OR(stock_qty <= market_low_stock_limit(component_group)) AS flagged FROM latest GROUP BY mpn
         ), risk AS (
             SELECT DISTINCT ON (mpn, region) mpn, analysis
             FROM forecast_runs
             WHERE analysis IS NOT NULL AND issued_at >= now() - interval '7 days'
             ORDER BY mpn, region, issued_at DESC, id DESC
         )
-        SELECT m.mpn, m.name, m.category, m.image_url, COUNT(*) AS observation_count,
+        SELECT m.mpn, m.name, m.category, m.image_url, m.component_group, COUNT(*) AS observation_count,
                ARRAY_AGG(DISTINCT m.region ORDER BY m.region) AS regions,
                MAX(m.collected_at) AS last_collected_at,
                (ARRAY_AGG(m.price_usd ORDER BY m.collected_at DESC, m.supplier, m.currency, m.region))[1] AS latest_price_usd,
@@ -355,14 +375,14 @@ def market_components(
                (low.flagged OR EXISTS (SELECT 1 FROM risk WHERE risk.mpn = m.mpn
                 AND lower(analysis->>'risk') IN ('cao','high','critical','rat_cao'))) AS alert
         FROM matching m JOIN low USING (mpn)
-        GROUP BY m.mpn, m.name, m.category, m.image_url, low.flagged
+        GROUP BY m.mpn, m.name, m.category, m.image_url, m.component_group, low.flagged
         ORDER BY last_collected_at DESC, m.mpn
         """,
-        (region, region, search, search, search, search),
+        (region, region, component_group, component_group, search, search, search, search),
     ).fetchall()
 
 
-@app.get("/api/v1/market/{mpn}/history", response_model=list[MarketObservation])
+@app.get("/api/v1/market/{mpn}/history", response_model=list[MarketHistoryObservation])
 def market_history(
     mpn: str,
     db: Database,
@@ -370,7 +390,8 @@ def market_history(
 ):
     return db.execute(
         """
-        SELECT mpn, supplier, region, price_original, currency, price_usd, stock_qty, collected_at
+        SELECT mpn, supplier, region, price_original, currency, price_usd, stock_qty, collected_at, pack_qty,
+               price_original / pack_qty AS unit_price_original, price_usd / pack_qty AS unit_price_usd
         FROM price_stock_timeseries
         WHERE mpn = %s
         ORDER BY collected_at DESC, supplier, region, currency
@@ -384,7 +405,7 @@ def market_history(
 def forecast_regions(mpn: str, db: Database):
     rows = db.execute(
         """
-        SELECT DISTINCT region FROM price_stock_timeseries
+        SELECT DISTINCT region FROM market_unit_observations
         WHERE mpn = %s AND collected_at <= now() AND price_usd > 0
         ORDER BY region
         """,
@@ -399,13 +420,13 @@ def market_overview(db: Database):
         """
         WITH latest AS (
             SELECT DISTINCT ON (mpn, region, supplier, currency) *
-            FROM price_stock_timeseries WHERE collected_at <= now()
+            FROM market_unit_observations WHERE collected_at <= now()
             ORDER BY mpn, region, supplier, currency, collected_at DESC
         ), rises AS (
             SELECT n.mpn, n.region, ROUND(100 * (n.price_usd / old.price_usd - 1), 1) AS change_pct
             FROM latest n
             JOIN LATERAL (
-                SELECT price_usd FROM price_stock_timeseries p
+                SELECT price_usd FROM market_unit_observations p
                 WHERE p.mpn = n.mpn AND p.region = n.region AND p.supplier = n.supplier
                   AND p.currency = n.currency AND p.price_usd > 0
                   AND p.collected_at >= now() - interval '7 days' AND p.collected_at < n.collected_at
