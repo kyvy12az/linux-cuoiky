@@ -27,52 +27,11 @@ export interface MarketChartPoint {
 
 export type MarketMetric = "price_usd" | "stock_qty";
 
-export const MOCK_MPN = "LM2596S-ADJ";
-const MOCK_SUPPLIERS = [
-  { region: "US", supplier: "DigiKey", currency: "USD", price: 0.62, stock: 220 },
-  { region: "US", supplier: "Mouser", currency: "USD", price: 0.59, stock: 140 },
-  { region: "VN", supplier: "Banlinhkien.vn", currency: "VND", price: 16000, stock: 90 },
-  { region: "VN", supplier: "Hshop", currency: "VND", price: 14500, stock: 55 },
-] as const;
-
-const MOCK_OBSERVATIONS: MarketObservation[] = MOCK_SUPPLIERS.flatMap(
-  (supplier, supplierIndex) =>
-    Array.from({ length: 7 }, (_, dayIndex) => {
-      if (supplier.supplier === "Hshop" && dayIndex === 3) return null;
-
-      const originalPrice = supplier.price + (dayIndex - 3) * (supplier.region === "US" ? 0.004 : 120);
-      const priceOriginal =
-        supplier.currency === "VND"
-          ? String(Math.round(originalPrice))
-          : originalPrice.toFixed(3);
-      const priceUsd =
-        supplier.currency === "VND"
-          ? (Number(priceOriginal) / 25400).toFixed(3)
-          : priceOriginal;
-      const stockQty =
-        supplier.supplier === "Mouser" && dayIndex === 6
-          ? 0
-          : Math.max(12, supplier.stock + dayIndex * (supplier.region === "VN" ? 7 : -9));
-
-      return {
-        mpn: MOCK_MPN,
-        supplier: supplier.supplier,
-        region: supplier.region,
-        price_original: priceOriginal,
-        currency: supplier.currency,
-        price_usd: priceUsd,
-        stock_qty: stockQty,
-        collected_at: new Date(
-          Date.UTC(2026, 10, 23 + dayIndex, 9 + supplierIndex, 15),
-        ).toISOString(),
-      } satisfies MarketObservation;
-    }),
-).filter((observation) => observation !== null);
-
 export const IS_MOCK_MODE = import.meta.env["VITE_USE_MOCK"] !== "false";
 
 export function getMockMarketHistory(mpn: string): MarketObservation[] {
-  return mpn.trim().toUpperCase() === MOCK_MPN ? [...MOCK_OBSERVATIONS] : [];
+  void mpn;
+  return [];
 }
 
 export function getMarketHistoryUrl(mpn: string, apiBaseUrl = ""): string {

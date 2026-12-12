@@ -40,8 +40,8 @@ Price = Annotated[Decimal, Field(ge=0, allow_inf_nan=False)]
 class MarketObservation(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
-    mpn: str = Field(min_length=1, max_length=128, examples=["LM2596S-ADJ"])
-    supplier: str = Field(min_length=1, max_length=128, examples=["Demo US"])
+    mpn: str = Field(min_length=1, max_length=128)
+    supplier: str = Field(min_length=1, max_length=128)
     region: Region = Field(examples=["US"])
     price_original: Price = Field(examples=["1.25"])
     currency: str = Field(pattern=r"^[A-Z]{3}$", examples=["USD"])

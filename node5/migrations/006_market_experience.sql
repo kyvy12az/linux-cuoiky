@@ -7,7 +7,6 @@ CREATE TABLE IF NOT EXISTS component_metadata (
     image_url text
 );
 INSERT INTO component_metadata (mpn, name, category) VALUES
-    ('LM2596S-ADJ', 'IC hạ áp điều chỉnh LM2596', 'IC nguồn'),
     ('NE555P', 'IC định thời NE555', 'IC định thời'),
     ('STM32F103C8T6', 'Vi điều khiển STM32F103', 'Vi điều khiển')
 ON CONFLICT DO NOTHING;

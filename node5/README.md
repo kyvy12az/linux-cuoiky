@@ -34,41 +34,11 @@ Với database đang chạy đã áp dụng migration 006, chạy migration 007 
 sudo docker compose exec -T db psql -v ON_ERROR_STOP=1 -U market -d market < migrations/007_component_groups_and_packs.sql
 ```
 
-## JSON mẫu
+## Gửi dữ liệu
 
-Hai ví dụ dùng dữ liệu giả lập cho cùng mã `LM2596S-ADJ`. Gửi mỗi JSON bằng một yêu cầu riêng với header `Content-Type: application/json`.
+Gửi dữ liệu sản phẩm thực bằng JSON tới `POST /api/v1/ingest/market` với header `Content-Type: application/json`. Xem schema hiện hành tại `/openapi.json`. Các ví dụ cũ dùng nhà cung cấp demo đã được gỡ bỏ.
 
-### P1 — Nhà cung cấp quốc tế
-
-```json
-{
-  "mpn": "LM2596S-ADJ",
-  "supplier": "Demo US",
-  "region": "US",
-  "price_original": "1.25",
-  "currency": "USD",
-  "price_usd": "1.25",
-  "stock_qty": 120,
-  "collected_at": "2026-11-29T09:00:00Z"
-}
-```
-
-### P2 — Cửa hàng Việt Nam
-
-```json
-{
-  "mpn": "LM2596S-ADJ",
-  "supplier": "Demo VN",
-  "region": "VN",
-  "price_original": "32000",
-  "currency": "VND",
-  "price_usd": "1.28",
-  "stock_qty": 75,
-  "collected_at": "2026-11-29T09:00:00Z"
-}
-```
-
-- Cả tám trường đều bắt buộc. Collector có thể gửi thêm `name` (tên sản phẩm), `category` (nhóm linh kiện) và `image_url` (URL HTTPS của ảnh sản phẩm từ nguồn dữ liệu). Thiếu thông tin này thì giao diện hiển thị mã và biểu tượng linh kiện. Các trường khác ngoài schema vẫn trả `422`.
+- Các trường bắt buộc và tùy chọn được mô tả trong OpenAPI. Collector có thể gửi thêm `name` (tên sản phẩm), `category` (nhóm linh kiện) và `image_url` (URL HTTPS của ảnh sản phẩm từ nguồn dữ liệu). Thiếu thông tin này thì giao diện hiển thị mã và biểu tượng linh kiện. Các trường khác ngoài schema vẫn trả `422`.
 - `region` nhận `US`, `EU`, `CN`, `JP` hoặc `VN`. `currency` dùng mã ba chữ cái viết hoa.
 - Nên gửi giá dưới dạng chuỗi thập phân. Collector tự quy đổi `price_usd` sang USD. `stock_qty` là số nguyên không âm và `collected_at` phải có múi giờ, ví dụ hậu tố `Z`.
 - API trả `200` kèm bản ghi đã lưu. Nếu gửi lại cùng `mpn`, `supplier`, `region`, `currency` và `collected_at`, API cập nhật giá và tồn kho của bản ghi đó. Một lần thu thập mới dùng thời điểm thu thập mới.
@@ -90,7 +60,7 @@ curl -fsS -X POST "$BASE_URL/api/v1/ingest/market" \
   -H 'Content-Type: application/json' \
   --data-binary @market-sample.json
 
-curl -fsS "$BASE_URL/api/v1/market/LM2596S-ADJ/history?limit=10"
+curl -fsS "$BASE_URL/api/v1/market/$MPN/history?limit=10"
 ```
 
 Mỗi lần nhóm đổi schema, cập nhật README và xuất lại `openapi.json` từ phiên bản Node 5 tương ứng.

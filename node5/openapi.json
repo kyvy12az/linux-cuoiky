@@ -136,19 +136,13 @@
             "type": "string",
             "maxLength": 128,
             "minLength": 1,
-            "title": "Mpn",
-            "examples": [
-              "LM2596S-ADJ"
-            ]
+            "title": "Mpn"
           },
           "supplier": {
             "type": "string",
             "maxLength": 128,
             "minLength": 1,
-            "title": "Supplier",
-            "examples": [
-              "Demo US"
-            ]
+            "title": "Supplier"
           },
           "region": {
             "type": "string",
@@ -159,51 +153,33 @@
               "JP",
               "VN"
             ],
-            "title": "Region",
-            "examples": [
-              "US"
-            ]
+            "title": "Region"
           },
           "price_original": {
             "type": "string",
             "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-            "title": "Price Original",
-            "examples": [
-              "1.25"
-            ]
+            "title": "Price Original"
           },
           "currency": {
             "type": "string",
             "pattern": "^[A-Z]{3}$",
-            "title": "Currency",
-            "examples": [
-              "USD"
-            ]
+            "title": "Currency"
           },
           "price_usd": {
             "type": "string",
             "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-            "title": "Price Usd",
-            "examples": [
-              "1.25"
-            ]
+            "title": "Price Usd"
           },
           "stock_qty": {
             "type": "integer",
             "maximum": 2147483647.0,
             "minimum": 0.0,
-            "title": "Stock Qty",
-            "examples": [
-              120
-            ]
+            "title": "Stock Qty"
           },
           "collected_at": {
             "type": "string",
             "format": "date-time",
-            "title": "Collected At",
-            "examples": [
-              "2026-11-29T09:00:00Z"
-            ]
+            "title": "Collected At"
           },
           "pack_qty": {
             "type": "integer",
@@ -266,19 +242,13 @@
             "type": "string",
             "maxLength": 128,
             "minLength": 1,
-            "title": "Mpn",
-            "examples": [
-              "LM2596S-ADJ"
-            ]
+            "title": "Mpn"
           },
           "supplier": {
             "type": "string",
             "maxLength": 128,
             "minLength": 1,
-            "title": "Supplier",
-            "examples": [
-              "Demo US"
-            ]
+            "title": "Supplier"
           },
           "region": {
             "type": "string",
@@ -289,10 +259,7 @@
               "JP",
               "VN"
             ],
-            "title": "Region",
-            "examples": [
-              "US"
-            ]
+            "title": "Region"
           },
           "price_original": {
             "anyOf": [
@@ -305,18 +272,12 @@
                 "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
               }
             ],
-            "title": "Price Original",
-            "examples": [
-              "1.25"
-            ]
+            "title": "Price Original"
           },
           "currency": {
             "type": "string",
             "pattern": "^[A-Z]{3}$",
-            "title": "Currency",
-            "examples": [
-              "USD"
-            ]
+            "title": "Currency"
           },
           "price_usd": {
             "anyOf": [
@@ -329,27 +290,18 @@
                 "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
               }
             ],
-            "title": "Price Usd",
-            "examples": [
-              "1.25"
-            ]
+            "title": "Price Usd"
           },
           "stock_qty": {
             "type": "integer",
             "maximum": 2147483647.0,
             "minimum": 0.0,
-            "title": "Stock Qty",
-            "examples": [
-              120
-            ]
+            "title": "Stock Qty"
           },
           "collected_at": {
             "type": "string",
             "format": "date-time",
-            "title": "Collected At",
-            "examples": [
-              "2026-11-29T09:00:00Z"
-            ]
+            "title": "Collected At"
           },
           "pack_qty": {
             "type": "integer",
@@ -436,19 +388,13 @@
             "type": "string",
             "maxLength": 128,
             "minLength": 1,
-            "title": "Mpn",
-            "examples": [
-              "LM2596S-ADJ"
-            ]
+            "title": "Mpn"
           },
           "supplier": {
             "type": "string",
             "maxLength": 128,
             "minLength": 1,
-            "title": "Supplier",
-            "examples": [
-              "Demo US"
-            ]
+            "title": "Supplier"
           },
           "region": {
             "type": "string",
@@ -459,51 +405,33 @@
               "JP",
               "VN"
             ],
-            "title": "Region",
-            "examples": [
-              "US"
-            ]
+            "title": "Region"
           },
           "price_original": {
             "type": "string",
             "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-            "title": "Price Original",
-            "examples": [
-              "1.25"
-            ]
+            "title": "Price Original"
           },
           "currency": {
             "type": "string",
             "pattern": "^[A-Z]{3}$",
-            "title": "Currency",
-            "examples": [
-              "USD"
-            ]
+            "title": "Currency"
           },
           "price_usd": {
             "type": "string",
             "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-            "title": "Price Usd",
-            "examples": [
-              "1.25"
-            ]
+            "title": "Price Usd"
           },
           "stock_qty": {
             "type": "integer",
             "maximum": 2147483647.0,
             "minimum": 0.0,
-            "title": "Stock Qty",
-            "examples": [
-              120
-            ]
+            "title": "Stock Qty"
           },
           "collected_at": {
             "type": "string",
             "format": "date-time",
-            "title": "Collected At",
-            "examples": [
-              "2026-11-29T09:00:00Z"
-            ]
+            "title": "Collected At"
           },
           "pack_qty": {
             "type": "integer",

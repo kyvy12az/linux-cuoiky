@@ -39,7 +39,7 @@ import {
   type MarketSeries,
 } from "@/lib/market-data";
 
-const DEFAULT_MPN = "LM2596S-ADJ";
+const DEFAULT_MPN = "";
 const PERIODS = [7, 14, 30] as const;
 const PRICE_TICK_FORMAT = new Intl.NumberFormat("vi-VN", {
   minimumFractionDigits: 2,
@@ -109,6 +109,12 @@ export function MarketDashboard() {
 
   useEffect(() => {
     const controller = new AbortController();
+    if (!currentMpn) {
+      setObservations([]);
+      setLoadState("ready");
+      setErrorMessage("");
+      return () => controller.abort();
+    }
     setLoadState("loading");
     setErrorMessage("");
 

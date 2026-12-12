@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { getMockMarketHistory, IS_MOCK_MODE, MOCK_MPN, REGIONS } from "@/lib/market-data";
+import { IS_MOCK_MODE, REGIONS } from "@/lib/market-data";
 
 export const COMPONENT_GROUPS = {
   ics: "Vi mạch và vi điều khiển",
@@ -49,17 +49,9 @@ const collectedTime = new Intl.DateTimeFormat("vi-VN", {
 
 export async function loadCatalog(signal: AbortSignal, query = "", region = "", group = ""): Promise<z.infer<typeof catalogSchema>> {
   if (IS_MOCK_MODE) {
-    const records = getMockMarketHistory(MOCK_MPN).filter((record) => !region || record.region === region);
-    if (!records.length || (group && group !== "ics")) return [];
-    return catalogSchema.parse([{
-      mpn: MOCK_MPN,
-      name: "IC hạ áp điều chỉnh LM2596",
-      category: "IC nguồn",
-      component_group: "ics",
-      observation_count: records.length,
-      regions: [...new Set(records.map((record) => record.region))].sort(),
-      last_collected_at: records.map((record) => record.collected_at).sort().at(-1),
-    }]).filter((item) => searchKey(`${item.mpn} ${item.name} ${item.category}`).includes(searchKey(query)));
+    void region;
+    void group;
+    return [];
   }
   const base = (import.meta.env["VITE_API_BASE_URL"] ?? "").trim().replace(/\/+$/, "");
   const params = new URLSearchParams();
