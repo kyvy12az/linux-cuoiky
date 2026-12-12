@@ -748,9 +748,11 @@ function StockAlerts({ mpn, isOnline }: { mpn: string; isOnline: boolean }) {
                 </p>
               </div>
               <span className="font-semibold text-destructive">
-                {alert.detail || (alert.stock_qty == null
-                  ? "Cảnh báo nguồn cung"
-                  : `Còn ${formatNumber(alert.stock_qty)} linh kiện`)}
+                {alert.detail || (alert.shops_in_stock != null
+                  ? `Còn hàng tại ${formatNumber(alert.shops_in_stock)} cửa hàng`
+                  : alert.stock_qty == null
+                    ? "Cảnh báo nguồn cung"
+                    : `Còn ${formatNumber(alert.stock_qty)} linh kiện`)}
               </span>
             </li>
           ))}

@@ -68,6 +68,33 @@ Gửi dữ liệu sản phẩm thực bằng JSON tới `POST /api/v1/ingest/mar
 - Nên gửi giá dưới dạng chuỗi thập phân. Collector tự quy đổi `price_usd` sang USD. `stock_qty` là số nguyên không âm và `collected_at` phải có múi giờ, ví dụ hậu tố `Z`.
 - API trả `200` kèm bản ghi đã lưu. Nếu gửi lại cùng `mpn`, `supplier`, `region`, `currency` và `collected_at`, API cập nhật giá và tồn kho của bản ghi đó. Một lần thu thập mới dùng thời điểm thu thập mới.
 
+## Cảnh báo Telegram theo mã linh kiện
+
+Người dùng có thể tự đăng ký nhận cảnh báo trong bot. Mỗi người chỉ nhận cảnh báo cho các MPN họ theo dõi; `TELEGRAM_CHAT_ID` trong `.env` vẫn là chat mặc định nhận toàn bộ cảnh báo nếu được cấu hình.
+
+1. Trong Telegram, mở bot và gửi `/start`.
+2. Gửi `/watch RTX5090` để theo dõi mã (thay bằng MPN đã có trong database).
+3. Dùng `/list` để xem mã đang theo dõi hoặc `/unwatch RTX5090` để bỏ theo dõi.
+4. Worker nhận các lệnh và gửi cảnh báo khi có bản ghi ingest mới làm vượt ngưỡng.
+
+Ngưỡng cảnh báo hiện tại: tồn kho theo ngưỡng của nhóm linh kiện hoặc giảm hơn 50% so với trung bình 7 ngày; số cửa hàng còn hàng của nhóm PC không quá 2 hoặc giảm hơn 50% so với trung bình 7 ngày; giá thay đổi ít nhất 10% so với mốc gần nhất trong 24 giờ–7 ngày. Cảnh báo dự báo cạn kho trong 7 ngày cũng được gửi nếu P3 trả về phân tích tương ứng.
+
+Trên VM đã có database, áp dụng migration mới (không cần xóa volume):
+
+```bash
+cd ~/linux-cuoiky/linux-cuoiky/node5
+sudo docker compose exec -T db psql -v ON_ERROR_STOP=1 -U market -d market < migrations/010_telegram_subscriptions.sql
+```
+
+Đảm bảo `.env` có `TELEGRAM_BOT_TOKEN`. Sau đó dựng lại và khởi động worker:
+
+```bash
+sudo docker compose --profile telegram build api telegram-worker
+sudo docker compose up -d api
+sudo docker compose --profile telegram up -d telegram-worker
+sudo docker compose --profile telegram logs -f telegram-worker
+```
+
 ## OpenAPI và cách kiểm tra
 
 Dùng [openapi.json](./openapi.json) để nhập đặc tả vào Postman hoặc xem schema offline. Khi tích hợp với VM đã triển khai, lấy bản đang phục vụ từ chính Node 5.

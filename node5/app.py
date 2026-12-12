@@ -63,6 +63,7 @@ class StockAlert(BaseModel):
     region: Region
     currency: str
     stock_qty: int | None
+    shops_in_stock: int | None = None
     collected_at: AwareDatetime
     detected_at: AwareDatetime
     kind: str
@@ -305,7 +306,7 @@ def ingest_market(observation: MarketIngest, db: Database):
     db.execute(
         """
         WITH history AS (
-            SELECT collected_at, price_usd, stock_qty
+            SELECT collected_at, price_usd, stock_qty, shops_in_stock
             FROM market_unit_observations
             WHERE mpn = %(mpn)s AND supplier = %(supplier)s AND region = %(region)s
               AND currency = %(currency)s
@@ -313,6 +314,7 @@ def ingest_market(observation: MarketIngest, db: Database):
               AND collected_at < %(collected_at)s
         ), baseline AS (
             SELECT AVG(stock_qty) AS avg_stock,
+                   AVG(shops_in_stock) AS avg_shops,
                    (SELECT price_usd FROM history
                     WHERE price_usd > 0 AND collected_at >= %(collected_at)s - interval '24 hours'
                     ORDER BY collected_at LIMIT 1) AS price_24h,
@@ -320,7 +322,7 @@ def ingest_market(observation: MarketIngest, db: Database):
                     ORDER BY collected_at LIMIT 1) AS price_7d
             FROM history
         ), change AS (
-            SELECT avg_stock, market_low_stock_limit((
+            SELECT avg_stock, avg_shops, market_low_stock_limit((
                     SELECT component_group FROM component_metadata WHERE mpn = %(mpn)s
                 )) AS low_stock_limit,
                 CASE WHEN ABS(%(unit_price_usd)s / price_24h - 1) >= ABS(%(unit_price_usd)s / price_7d - 1)
@@ -328,15 +330,20 @@ def ingest_market(observation: MarketIngest, db: Database):
                     ELSE %(unit_price_usd)s / price_7d - 1 END AS price_change
             FROM baseline
         )
-        INSERT INTO stock_alerts (mpn, supplier, region, currency, collected_at, stock_qty, kind, detail)
+        INSERT INTO stock_alerts
+            (mpn, supplier, region, currency, collected_at, stock_qty, shops_in_stock, kind, detail)
         SELECT %(mpn)s, %(supplier)s, %(region)s, %(currency)s, %(collected_at)s,
-               %(stock_qty)s, alert.kind, alert.detail
+               %(stock_qty)s, %(shops_in_stock)s, alert.kind, alert.detail
         FROM change
         CROSS JOIN LATERAL (VALUES
             ('low_stock', 'Tồn kho còn ' || %(stock_qty)s || ' linh kiện',
               %(stock_qty)s IS NOT NULL AND %(stock_qty)s <= low_stock_limit),
             ('stock_drop', 'Tồn kho giảm hơn 50%% so với trung bình 7 ngày',
               %(stock_qty)s IS NOT NULL AND %(stock_qty)s > low_stock_limit AND %(stock_qty)s < avg_stock / 2),
+            ('shops_low', 'Chỉ còn hàng tại ' || %(shops_in_stock)s || ' cửa hàng',
+              %(shops_in_stock)s IS NOT NULL AND %(shops_in_stock)s <= 2),
+            ('shops_drop', 'Số cửa hàng còn hàng giảm hơn 50%% so với trung bình 7 ngày',
+              %(shops_in_stock)s IS NOT NULL AND %(shops_in_stock)s > 2 AND %(shops_in_stock)s < avg_shops / 2),
             ('price_change', 'Giá thay đổi ' ||
               ROUND(100 * price_change, 1) || '%% so với mốc 24 giờ–7 ngày',
               %(unit_price_usd)s > 0 AND ABS(price_change) >= 0.10)
@@ -469,7 +476,7 @@ def market_overview(db: Database):
 def market_alerts(mpn: str, db: Database):
     return db.execute(
         """
-        SELECT mpn, supplier, region, currency, stock_qty, collected_at, detected_at, kind, detail
+        SELECT mpn, supplier, region, currency, stock_qty, shops_in_stock, collected_at, detected_at, kind, detail
         FROM stock_alerts
         WHERE mpn = %s
         ORDER BY detected_at DESC, collected_at DESC, supplier, region, currency
