@@ -20,6 +20,7 @@ services:
       - ./migrations/008_remove_lm2596_demo.sql:/docker-entrypoint-initdb.d/090-remove-lm2596-demo.sql:ro
       - ./migrations/009_pc_shops_in_stock.sql:/docker-entrypoint-initdb.d/100-pc-shops-in-stock.sql:ro
       - ./migrations/010_telegram_subscriptions.sql:/docker-entrypoint-initdb.d/110-telegram-subscriptions.sql:ro
+      - ./migrations/011_pc_inventory_alert_columns.sql:/docker-entrypoint-initdb.d/120-pc-inventory-alert-columns.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U market -d market"]
       interval: 3s

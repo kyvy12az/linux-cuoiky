@@ -78,9 +78,14 @@ class MarketIngest(MarketObservation):
 
     @model_validator(mode="after")
     def validate_inventory_source(self):
-        if self.component_group == "pc":
+        is_pc = self.component_group == "pc" or (
+            self.stock_qty is None and self.shops_in_stock is not None
+        )
+        if is_pc:
             if self.shops_in_stock is None or self.stock_qty is not None:
                 raise ValueError("Nhóm PC cần shops_in_stock.")
+            if self.component_group is None:
+                self.component_group = "pc"
         elif self.stock_qty is None:
             raise ValueError("Cần stock_qty cho nhóm linh kiện ngoài PC.")
         return self

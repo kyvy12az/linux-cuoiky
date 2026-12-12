@@ -1190,7 +1190,8 @@ function observationKey(row: MarketObservation) {
 
 function InventoryValue({ row }: { row: MarketObservation }) {
   if (row.shops_in_stock != null) {
-    return <span>{formatNumber(row.shops_in_stock)}</span>;
+    const count = row.shops_in_stock;
+    return <span>{formatNumber(count)} cửa hàng còn hàng</span>;
   }
   if (row.stock_qty == null) return <span>—</span>;
   return <StockValue quantity={row.stock_qty} />;

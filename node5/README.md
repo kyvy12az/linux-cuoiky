@@ -41,6 +41,12 @@ Sau khi chạy 007, chạy migration 009 để bật số cửa hàng còn hàng
 sudo docker compose exec -T db psql -v ON_ERROR_STOP=1 -U market -d market < migrations/009_pc_shops_in_stock.sql
 ```
 
+Migration 011 bảo đảm cả bảng báo giá và bảng cảnh báo đều nhận `stock_qty = NULL` cùng `shops_in_stock`. Chạy migration này trên database đang sử dụng trước khi ingest bản ghi PC:
+
+```bash
+sudo docker compose exec -T db psql -v ON_ERROR_STOP=1 -U market -d market < migrations/011_pc_inventory_alert_columns.sql
+```
+
 Ví dụ bản ghi Pricify. Gửi `component_group` là `pc`, `shops_in_stock` là số cửa hàng niêm yết còn hàng, và không gửi `stock_qty`.
 
 ```json
