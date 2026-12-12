@@ -342,9 +342,12 @@ def ingest_market(observation: MarketIngest, db: Database):
         FROM change
         CROSS JOIN LATERAL (VALUES
             ('low_stock', 'Tồn kho còn ' || %(stock_qty)s || ' linh kiện',
-              %(stock_qty)s IS NOT NULL AND %(stock_qty)s <= low_stock_limit),
+              CAST(%(stock_qty)s AS integer) IS NOT NULL
+                  AND CAST(%(stock_qty)s AS integer) <= low_stock_limit),
             ('stock_drop', 'Tồn kho giảm hơn 50%% so với trung bình 7 ngày',
-              %(stock_qty)s IS NOT NULL AND %(stock_qty)s > low_stock_limit AND %(stock_qty)s < avg_stock / 2),
+              CAST(%(stock_qty)s AS integer) IS NOT NULL
+                  AND CAST(%(stock_qty)s AS integer) > low_stock_limit
+                  AND CAST(%(stock_qty)s AS integer) < avg_stock / 2),
             ('shops_low', 'Chỉ còn hàng tại ' || %(shops_in_stock)s || ' cửa hàng',
               %(shops_in_stock)s IS NOT NULL AND %(shops_in_stock)s <= 2),
             ('shops_drop', 'Số cửa hàng còn hàng giảm hơn 50%% so với trung bình 7 ngày',
