@@ -9,7 +9,8 @@ export interface MarketObservation {
   price_original: string;
   currency: string;
   price_usd: string;
-  stock_qty: number;
+  stock_qty: number | null;
+  shops_in_stock?: number | null;
   pack_qty?: number;
   collected_at: string;
 }
@@ -25,7 +26,7 @@ export interface MarketChartPoint {
   [seriesId: string]: string | number | null;
 }
 
-export type MarketMetric = "price_usd" | "stock_qty";
+export type MarketMetric = "price_usd" | "stock_qty" | "shops_in_stock";
 
 export const IS_MOCK_MODE = import.meta.env["VITE_USE_MOCK"] !== "false";
 
@@ -156,7 +157,8 @@ export function buildMarketChartData(
       point = { timestamp: `${day}T00:00:00Z` };
       days.set(day, point);
     }
-    point[seriesId] = Number(observation[metric]);
+    const value = observation[metric];
+    point[seriesId] = value == null ? null : Number(value);
   }
 
   const data: MarketChartPoint[] = [];
@@ -201,7 +203,9 @@ function normalizeObservation(value: unknown): MarketObservation {
   const currency = readText(value["currency"]).toUpperCase();
   const priceOriginal = readDecimal(value["unit_price_original"] ?? value["price_original"]);
   const priceUsd = readDecimal(value["unit_price_usd"] ?? value["price_usd"]);
-  const stockQty = Number(value["stock_qty"]);
+  const stockValue = value["stock_qty"];
+  const stockQty = stockValue == null ? null : Number(stockValue);
+  const shopsInStock = value["shops_in_stock"] == null ? null : Number(value["shops_in_stock"]);
   const collectedAt = readText(value["collected_at"]);
 
   if (
@@ -211,8 +215,9 @@ function normalizeObservation(value: unknown): MarketObservation {
     !currency ||
     priceOriginal === null ||
     priceUsd === null ||
-    !Number.isFinite(stockQty) ||
-    stockQty < 0 ||
+    (stockQty !== null && (!Number.isFinite(stockQty) || stockQty < 0)) ||
+    (shopsInStock !== null && (!Number.isFinite(shopsInStock) || shopsInStock < 0)) ||
+    (stockQty === null && shopsInStock === null) ||
     !Number.isFinite(Date.parse(collectedAt)) ||
     !/T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(collectedAt)
   ) {
@@ -227,6 +232,7 @@ function normalizeObservation(value: unknown): MarketObservation {
     currency,
     price_usd: priceUsd,
     stock_qty: stockQty,
+    shops_in_stock: shopsInStock,
     pack_qty: typeof value["pack_qty"] === "number" ? value["pack_qty"] : 1,
     collected_at: collectedAt,
   };

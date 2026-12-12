@@ -21,6 +21,7 @@ P1/P2 gửi thêm các trường tùy chọn sau qua API ingest hiện tại.
 | `pack_qty` | Số đơn vị lẻ trong quy cách được báo giá. Mặc định là 1. |
 | `price_original`, `price_usd` | Giá của cả quy cách. Nếu nguồn đã cho giá mỗi đơn vị lẻ, gửi `pack_qty: 1`. |
 | `stock_qty` | Tổng số đơn vị lẻ còn trong kho, ví dụ 7 gói × 10 cái thì gửi 70. |
+| `shops_in_stock` | Số cửa hàng báo còn hàng, chỉ dùng cho `component_group: "pc"`. PC gửi trường này và bỏ `stock_qty`. Không phát cảnh báo tồn kho theo số chiếc cho bản ghi này. |
 
 Ví dụ tụ điện bán theo gói 10, giá 2 USD/gói và còn 7 gói thì gửi
 `"component_group": "passive", "category": "Tụ điện", "pack_qty": 10, "price_usd": "2.00", "stock_qty": 70`
@@ -32,6 +33,30 @@ Với database đang chạy đã áp dụng migration 006, chạy migration 007 
 
 ```bash
 sudo docker compose exec -T db psql -v ON_ERROR_STOP=1 -U market -d market < migrations/007_component_groups_and_packs.sql
+```
+
+Sau khi chạy 007, chạy migration 009 để bật số cửa hàng còn hàng cho phần cứng PC.
+
+```bash
+sudo docker compose exec -T db psql -v ON_ERROR_STOP=1 -U market -d market < migrations/009_pc_shops_in_stock.sql
+```
+
+Ví dụ bản ghi Pricify. Gửi `component_group` là `pc`, `shops_in_stock` là số cửa hàng niêm yết còn hàng, và không gửi `stock_qty`.
+
+```json
+{
+  "mpn": "KF556C40BB-16",
+  "supplier": "Pricify",
+  "region": "US",
+  "price_original": "89.99",
+  "currency": "USD",
+  "price_usd": "89.99",
+  "shops_in_stock": 4,
+  "component_group": "pc",
+  "category": "RAM",
+  "name": "Kingston Fury 16GB DDR5",
+  "collected_at": "2026-12-12T10:00:00Z"
+}
 ```
 
 ## Gửi dữ liệu

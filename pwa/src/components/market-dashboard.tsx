@@ -149,9 +149,12 @@ export function MarketDashboard() {
     () => buildMarketChartData(filteredObservations, "price_usd"),
     [filteredObservations],
   );
+  const inventoryMetric: MarketMetric = filteredObservations.some((item) => item.shops_in_stock != null)
+    ? "shops_in_stock"
+    : "stock_qty";
   const stockChart = useMemo(
-    () => buildMarketChartData(filteredObservations, "stock_qty"),
-    [filteredObservations],
+    () => buildMarketChartData(filteredObservations, inventoryMetric),
+    [filteredObservations, inventoryMetric],
   );
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
@@ -390,9 +393,9 @@ export function MarketDashboard() {
                 dataset={priceChart}
               />
               <TrendChart
-                title="Tồn kho theo thời gian"
+                title={inventoryMetric === "shops_in_stock" ? "Số cửa hàng còn hàng theo thời gian" : "Tồn kho theo thời gian"}
                 icon={Package}
-                metric="stock_qty"
+                metric={inventoryMetric}
                 dataset={stockChart}
               />
             </section>
@@ -745,7 +748,9 @@ function StockAlerts({ mpn, isOnline }: { mpn: string; isOnline: boolean }) {
                 </p>
               </div>
               <span className="font-semibold text-destructive">
-                {alert.detail || `Còn ${formatNumber(alert.stock_qty)} linh kiện`}
+                {alert.detail || (alert.stock_qty == null
+                  ? "Cảnh báo nguồn cung"
+                  : `Còn ${formatNumber(alert.stock_qty)} linh kiện`)}
               </span>
             </li>
           ))}
@@ -1100,7 +1105,9 @@ function ObservationTable({ rows }: { rows: MarketObservation[] }) {
               <th className="w-[11%] px-3 py-2.5 font-semibold">Khu vực</th>
               <th className="w-[18%] px-3 py-2.5 font-semibold">Giá gốc/đơn vị</th>
               <th className="w-[15%] px-3 py-2.5 font-semibold">USD/đơn vị</th>
-              <th className="w-[14%] px-3 py-2.5 font-semibold">Tồn kho</th>
+              <th className="w-[14%] px-3 py-2.5 font-semibold">
+                {rows.some((row) => row.shops_in_stock != null) ? "Số cửa hàng còn hàng" : "Tồn kho"}
+              </th>
               <th className="w-[20%] px-3 py-2.5 font-semibold">Cập nhật</th>
             </tr>
           </thead>
@@ -1123,7 +1130,7 @@ function ObservationTable({ rows }: { rows: MarketObservation[] }) {
                   {formatCurrency(row.price_usd, "USD")}
                 </td>
                 <td className="px-3 py-3 tabular-nums">
-                  <StockValue quantity={row.stock_qty} />
+                  <InventoryValue row={row} />
                 </td>
                 <td className="px-3 py-3 text-xs text-muted-foreground">
                   <time dateTime={row.collected_at}>{formatDateTime(row.collected_at)}</time>
@@ -1156,8 +1163,10 @@ function ObservationTable({ rows }: { rows: MarketObservation[] }) {
                 <dd className="mt-0.5 truncate tabular-nums">{formatCurrency(row.price_original, row.currency)}</dd>
               </div>
               <div>
-                <dt className="text-xs text-muted-foreground">Tồn kho</dt>
-                <dd className="mt-0.5"><StockValue quantity={row.stock_qty} /></dd>
+                <dt className="text-xs text-muted-foreground">
+                  {row.shops_in_stock != null ? "Số cửa hàng còn hàng" : "Tồn kho"}
+                </dt>
+                <dd className="mt-0.5"><InventoryValue row={row} /></dd>
               </div>
               <div className="col-span-2">
                 <dt className="text-xs text-muted-foreground">Cập nhật</dt>
@@ -1175,6 +1184,14 @@ function ObservationTable({ rows }: { rows: MarketObservation[] }) {
 
 function observationKey(row: MarketObservation) {
   return JSON.stringify([row.mpn, row.region, row.supplier, row.currency, row.collected_at]);
+}
+
+function InventoryValue({ row }: { row: MarketObservation }) {
+  if (row.shops_in_stock != null) {
+    return <span>{formatNumber(row.shops_in_stock)}</span>;
+  }
+  if (row.stock_qty == null) return <span>—</span>;
+  return <StockValue quantity={row.stock_qty} />;
 }
 
 function StockValue({ quantity }: { quantity: number }) {

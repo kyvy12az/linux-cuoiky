@@ -1,10 +1,13 @@
 BEGIN;
 ALTER TABLE price_stock_timeseries ADD COLUMN IF NOT EXISTS pack_qty integer NOT NULL DEFAULT 1 CHECK (pack_qty > 0);
+ALTER TABLE price_stock_timeseries ALTER COLUMN stock_qty DROP NOT NULL;
+ALTER TABLE price_stock_timeseries ADD COLUMN IF NOT EXISTS shops_in_stock integer CHECK (shops_in_stock >= 0);
+ALTER TABLE stock_alerts ALTER COLUMN stock_qty DROP NOT NULL;
 
 -- Giá đầu vào là giá của quy cách bán. Tồn kho đầu vào luôn tính theo đơn vị lẻ.
 CREATE OR REPLACE VIEW market_unit_observations AS
 SELECT mpn, supplier, region, price_original / pack_qty AS price_original, currency,
-       price_usd / pack_qty AS price_usd, stock_qty, collected_at, pack_qty
+       price_usd / pack_qty AS price_usd, stock_qty, shops_in_stock, collected_at, pack_qty
 FROM price_stock_timeseries;
 
 CREATE OR REPLACE FUNCTION market_component_group(label text) RETURNS text

@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from starlette.concurrency import run_in_threadpool
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
 from ai_gateway import ForecastRequest, ForecastResponse, forecast, router as ai_router
 from worker_uptime import monitor_worker_uptime, worker_endpoints
@@ -46,7 +46,8 @@ class MarketObservation(BaseModel):
     price_original: Price = Field(examples=["1.25"])
     currency: str = Field(pattern=r"^[A-Z]{3}$", examples=["USD"])
     price_usd: Price = Field(examples=["1.25"])
-    stock_qty: int = Field(ge=0, le=2147483647, examples=[120])
+    stock_qty: int | None = Field(default=None, ge=0, le=2147483647)
+    shops_in_stock: int | None = Field(default=None, ge=0, le=2147483647)
     pack_qty: int = Field(default=1, ge=1, le=2147483647)
     collected_at: AwareDatetime = Field(examples=["2026-11-29T09:00:00Z"])
 
@@ -61,7 +62,7 @@ class StockAlert(BaseModel):
     supplier: str
     region: Region
     currency: str
-    stock_qty: int
+    stock_qty: int | None
     collected_at: AwareDatetime
     detected_at: AwareDatetime
     kind: str
@@ -73,6 +74,15 @@ class MarketIngest(MarketObservation):
     category: str | None = Field(default=None, max_length=100)
     image_url: HttpUrl | None = None
     component_group: ComponentGroup | None = None
+
+    @model_validator(mode="after")
+    def validate_inventory_source(self):
+        if self.component_group == "pc":
+            if self.shops_in_stock is None or self.stock_qty is not None:
+                raise ValueError("Nhóm PC cần shops_in_stock.")
+        elif self.stock_qty is None:
+            raise ValueError("Cần stock_qty cho nhóm linh kiện ngoài PC.")
+        return self
 
 
 class MarketComponent(BaseModel):
@@ -231,9 +241,9 @@ def saved_forecasts(mpn: str, region: Region, horizon_days: int, db: Database):
 def forecast_observations(db: Database, request: ForecastRequest) -> list[dict]:
     rows = db.execute(
         """
-        SELECT mpn, supplier, region, price_original, currency, price_usd, stock_qty, collected_at
+        SELECT mpn, supplier, region, price_original, currency, price_usd, stock_qty, shops_in_stock, collected_at
         FROM market_unit_observations
-        WHERE mpn = %s AND region = %s AND price_usd > 0 AND collected_at <= now()
+        WHERE mpn = %s AND region = %s AND price_usd > 0 AND stock_qty IS NOT NULL AND collected_at <= now()
         ORDER BY collected_at DESC, supplier, currency
         LIMIT 500
         """,
@@ -263,15 +273,16 @@ def ingest_market(observation: MarketIngest, db: Database):
     row = db.execute(
         """
         INSERT INTO price_stock_timeseries
-            (mpn, supplier, region, price_original, currency, price_usd, stock_qty, collected_at, pack_qty)
+            (mpn, supplier, region, price_original, currency, price_usd, stock_qty, shops_in_stock, collected_at, pack_qty)
         VALUES (%(mpn)s, %(supplier)s, %(region)s, %(price_original)s,
-                %(currency)s, %(price_usd)s, %(stock_qty)s, %(collected_at)s, %(pack_qty)s)
+                %(currency)s, %(price_usd)s, %(stock_qty)s, %(shops_in_stock)s, %(collected_at)s, %(pack_qty)s)
         ON CONFLICT (mpn, collected_at, supplier, region, currency) DO UPDATE
         SET price_original = EXCLUDED.price_original,
             price_usd = EXCLUDED.price_usd,
             stock_qty = EXCLUDED.stock_qty,
+            shops_in_stock = EXCLUDED.shops_in_stock,
             pack_qty = EXCLUDED.pack_qty
-        RETURNING mpn, supplier, region, price_original, currency, price_usd, stock_qty, collected_at, pack_qty
+        RETURNING mpn, supplier, region, price_original, currency, price_usd, stock_qty, shops_in_stock, collected_at, pack_qty
         """,
         values,
     ).fetchone()
@@ -323,9 +334,9 @@ def ingest_market(observation: MarketIngest, db: Database):
         FROM change
         CROSS JOIN LATERAL (VALUES
             ('low_stock', 'Tồn kho còn ' || %(stock_qty)s || ' linh kiện',
-              %(stock_qty)s <= low_stock_limit),
+              %(stock_qty)s IS NOT NULL AND %(stock_qty)s <= low_stock_limit),
             ('stock_drop', 'Tồn kho giảm hơn 50%% so với trung bình 7 ngày',
-              %(stock_qty)s > low_stock_limit AND %(stock_qty)s < avg_stock / 2),
+              %(stock_qty)s IS NOT NULL AND %(stock_qty)s > low_stock_limit AND %(stock_qty)s < avg_stock / 2),
             ('price_change', 'Giá thay đổi ' ||
               ROUND(100 * price_change, 1) || '%% so với mốc 24 giờ–7 ngày',
               %(unit_price_usd)s > 0 AND ABS(price_change) >= 0.10)
@@ -356,11 +367,13 @@ def market_components(
                 OR strpos(lower(unaccent(COALESCE(m.name, ''))), lower(unaccent(%s))) > 0
                 OR strpos(lower(unaccent(COALESCE(m.category, ''))), lower(unaccent(%s))) > 0)
         ), latest AS (
-            SELECT DISTINCT ON (mpn, region, supplier, currency) mpn, stock_qty, component_group
+            SELECT DISTINCT ON (mpn, region, supplier, currency) mpn, stock_qty, shops_in_stock, component_group
             FROM matching
             ORDER BY mpn, region, supplier, currency, collected_at DESC
         ), low AS (
-            SELECT mpn, BOOL_OR(stock_qty <= market_low_stock_limit(component_group)) AS flagged FROM latest GROUP BY mpn
+            SELECT mpn, BOOL_OR(stock_qty IS NOT NULL
+                AND stock_qty <= market_low_stock_limit(component_group)) AS flagged
+            FROM latest GROUP BY mpn
         ), risk AS (
             SELECT DISTINCT ON (mpn, region) mpn, analysis
             FROM forecast_runs
@@ -390,7 +403,7 @@ def market_history(
 ):
     return db.execute(
         """
-        SELECT mpn, supplier, region, price_original, currency, price_usd, stock_qty, collected_at, pack_qty,
+        SELECT mpn, supplier, region, price_original, currency, price_usd, stock_qty, shops_in_stock, collected_at, pack_qty,
                price_original / pack_qty AS unit_price_original, price_usd / pack_qty AS unit_price_usd
         FROM price_stock_timeseries
         WHERE mpn = %s

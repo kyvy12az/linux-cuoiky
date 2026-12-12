@@ -171,9 +171,17 @@
             "title": "Price Usd"
           },
           "stock_qty": {
-            "type": "integer",
-            "maximum": 2147483647.0,
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "title": "Stock Qty"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Stock Qty"
           },
           "collected_at": {
@@ -187,6 +195,19 @@
             "maximum": 2147483647,
             "title": "Pack Qty",
             "default": 1
+          },
+          "shops_in_stock": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shops In Stock"
           }
         },
         "additionalProperties": false,
@@ -198,7 +219,6 @@
           "price_original",
           "currency",
           "price_usd",
-          "stock_qty",
           "collected_at"
         ],
         "title": "MarketObservation"
@@ -293,9 +313,17 @@
             "title": "Price Usd"
           },
           "stock_qty": {
-            "type": "integer",
-            "maximum": 2147483647.0,
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "title": "Stock Qty"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Stock Qty"
           },
           "collected_at": {
@@ -366,6 +394,19 @@
               }
             ],
             "title": "Component Group"
+          },
+          "shops_in_stock": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shops In Stock"
           }
         },
         "additionalProperties": false,
@@ -377,7 +418,6 @@
           "price_original",
           "currency",
           "price_usd",
-          "stock_qty",
           "collected_at"
         ],
         "title": "MarketIngest"
@@ -423,9 +463,17 @@
             "title": "Price Usd"
           },
           "stock_qty": {
-            "type": "integer",
-            "maximum": 2147483647.0,
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "title": "Stock Qty"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Stock Qty"
           },
           "collected_at": {
@@ -447,6 +495,19 @@
           "unit_price_usd": {
             "type": "string",
             "title": "Unit Price Usd"
+          },
+          "shops_in_stock": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shops In Stock"
           }
         },
         "additionalProperties": false,
@@ -458,7 +519,6 @@
           "price_original",
           "currency",
           "price_usd",
-          "stock_qty",
           "collected_at",
           "unit_price_original",
           "unit_price_usd"

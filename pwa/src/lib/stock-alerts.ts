@@ -4,7 +4,7 @@ const stockAlertSchema = z.object({
   supplier: z.string(),
   region: z.string(),
   currency: z.string(),
-  stock_qty: z.number().int().nonnegative(),
+  stock_qty: z.number().int().nonnegative().nullable(),
   collected_at: z.iso.datetime({ offset: true }),
   detected_at: z.iso.datetime({ offset: true }),
   kind: z.string().optional(),
