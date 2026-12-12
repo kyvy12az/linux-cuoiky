@@ -338,20 +338,23 @@ def ingest_market(observation: MarketIngest, db: Database):
         INSERT INTO stock_alerts
             (mpn, supplier, region, currency, collected_at, stock_qty, shops_in_stock, kind, detail)
         SELECT %(mpn)s, %(supplier)s, %(region)s, %(currency)s, %(collected_at)s,
-               %(stock_qty)s, %(shops_in_stock)s, alert.kind, alert.detail
+               CAST(%(stock_qty)s AS integer), CAST(%(shops_in_stock)s AS integer), alert.kind, alert.detail
         FROM change
         CROSS JOIN LATERAL (VALUES
-            ('low_stock', 'Tồn kho còn ' || %(stock_qty)s || ' linh kiện',
+            ('low_stock', 'Tồn kho còn ' || CAST(%(stock_qty)s AS integer) || ' linh kiện',
               CAST(%(stock_qty)s AS integer) IS NOT NULL
                   AND CAST(%(stock_qty)s AS integer) <= low_stock_limit),
             ('stock_drop', 'Tồn kho giảm hơn 50%% so với trung bình 7 ngày',
               CAST(%(stock_qty)s AS integer) IS NOT NULL
                   AND CAST(%(stock_qty)s AS integer) > low_stock_limit
                   AND CAST(%(stock_qty)s AS integer) < avg_stock / 2),
-            ('shops_low', 'Chỉ còn hàng tại ' || %(shops_in_stock)s || ' cửa hàng',
-              %(shops_in_stock)s IS NOT NULL AND %(shops_in_stock)s <= 2),
+            ('shops_low', 'Chỉ còn hàng tại ' || CAST(%(shops_in_stock)s AS integer) || ' cửa hàng',
+              CAST(%(shops_in_stock)s AS integer) IS NOT NULL
+                  AND CAST(%(shops_in_stock)s AS integer) <= 2),
             ('shops_drop', 'Số cửa hàng còn hàng giảm hơn 50%% so với trung bình 7 ngày',
-              %(shops_in_stock)s IS NOT NULL AND %(shops_in_stock)s > 2 AND %(shops_in_stock)s < avg_shops / 2),
+              CAST(%(shops_in_stock)s AS integer) IS NOT NULL
+                  AND CAST(%(shops_in_stock)s AS integer) > 2
+                  AND CAST(%(shops_in_stock)s AS integer) < avg_shops / 2),
             ('price_change', 'Giá thay đổi ' ||
               ROUND(100 * price_change, 1) || '%% so với mốc 24 giờ–7 ngày',
               %(unit_price_usd)s > 0 AND ABS(price_change) >= 0.10)
