@@ -119,8 +119,18 @@ def process_updates(db, client: httpx.Client, endpoint: str, token: str) -> None
         )
         response.raise_for_status()
         updates = response.json().get("result", [])
-    except (httpx.HTTPError, ValueError, AttributeError):
-        print("Không đọc được lệnh Telegram, sẽ thử lại.")
+    except httpx.HTTPStatusError as exc:
+        # Do not print the request URL: it contains the bot token.
+        try:
+            details = exc.response.json().get("description", "")
+        except (ValueError, AttributeError):
+            details = ""
+        print(f"Telegram getUpdates lỗi HTTP {exc.response.status_code}: {details}")
+        return
+    except (httpx.RequestError, ValueError, AttributeError) as exc:
+        # Keep the token-bearing URL out of logs; the exception type is sufficient
+        # to distinguish network failures from Telegram API responses.
+        print(f"Không đọc được lệnh Telegram ({type(exc).__name__}), sẽ thử lại.")
         return
 
     for update in updates:
