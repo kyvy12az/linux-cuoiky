@@ -67,7 +67,7 @@ export async function loadCatalog(signal: AbortSignal, query = "", region = "", 
 function ProductImage({ imageUrl }: { imageUrl: string }) {
   const [failed, setFailed] = useState(false);
   return failed ? <Cpu aria-hidden="true" className="size-12" /> :
-    <img src={imageUrl} alt="" className="h-full w-full object-contain" loading="lazy"
+    <img src={imageUrl} alt="" className="max-h-36 max-w-[82%] object-contain" loading="lazy"
       referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
 }
 
