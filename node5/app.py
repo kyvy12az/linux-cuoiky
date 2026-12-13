@@ -1,12 +1,15 @@
 import asyncio
+import hashlib
 import os
+import re
+import secrets
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Annotated, Literal
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response
 from starlette.concurrency import run_in_threadpool
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -105,6 +108,31 @@ class MarketComponent(BaseModel):
     alert: bool
 
 
+class TelegramLinkRequest(BaseModel):
+    browser_token: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+def telegram_token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("ascii")).hexdigest()
+
+
+def linked_telegram_chat(db, authorization: str | None) -> str:
+    scheme, _, browser_token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not re.fullmatch(r"[a-f0-9]{64}", browser_token):
+        raise HTTPException(401, detail="Cần liên kết Telegram từ trình duyệt này.")
+    link = db.execute(
+        "SELECT chat_id, expires_at FROM telegram_browser_links WHERE browser_token_hash = %s",
+        (telegram_token_hash(browser_token),),
+    ).fetchone()
+    if link is None:
+        raise HTTPException(401, detail="Liên kết Telegram không hợp lệ hoặc đã bị thu hồi.")
+    if link["chat_id"] is None:
+        if link["expires_at"] is None or link["expires_at"] <= datetime.now(timezone.utc):
+            raise HTTPException(410, detail="Liên kết Telegram đã hết hạn. Hãy tạo liên kết mới.")
+        raise HTTPException(409, detail="Hãy mở bot Telegram và bấm Start để hoàn tất liên kết.")
+    return link["chat_id"]
+
+
 class SavedForecast(ForecastResponse):
     id: int
     worker: str
@@ -122,6 +150,95 @@ def database():
 
 
 Database = Annotated[psycopg.Connection, Depends(database)]
+
+
+@app.post("/api/v1/telegram/link")
+def create_telegram_link(request: TelegramLinkRequest, db: Database):
+    if not os.getenv("TELEGRAM_BOT_TOKEN", "").strip():
+        raise HTTPException(503, detail="Bot Telegram chưa được cấu hình trên Node 5.")
+    bot_username = os.getenv("TELEGRAM_BOT_USERNAME", "KyvyLinhKienAlertBot").strip().lstrip("@")
+    if not re.fullmatch(r"[A-Za-z0-9_]{5,32}", bot_username):
+        raise HTTPException(503, detail="Thiếu hoặc sai TELEGRAM_BOT_USERNAME trên Node 5.")
+    db.execute(
+        "DELETE FROM telegram_browser_links WHERE chat_id IS NULL AND expires_at < now() - interval '1 day'"
+    )
+    start_token = secrets.token_hex(32)
+    db.execute(
+        """
+        INSERT INTO telegram_browser_links (token_hash, browser_token_hash, created_at, expires_at)
+        VALUES (%s, %s, now(), now() + interval '15 minutes')
+        ON CONFLICT (browser_token_hash) DO UPDATE
+        SET token_hash = EXCLUDED.token_hash, chat_id = NULL,
+            created_at = now(), expires_at = now() + interval '15 minutes', linked_at = NULL
+        """,
+        (telegram_token_hash(start_token), telegram_token_hash(request.browser_token)),
+    )
+    db.commit()
+    return {
+        "start_url": f"https://t.me/{bot_username}?start=link_{start_token}",
+        "expires_in_seconds": 900,
+    }
+
+
+@app.get("/api/v1/telegram/link/status")
+def telegram_link_status(db: Database, authorization: Annotated[str | None, Header()] = None):
+    scheme, _, browser_token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not re.fullmatch(r"[a-f0-9]{64}", browser_token):
+        raise HTTPException(401, detail="Liên kết Telegram không hợp lệ.")
+    link = db.execute(
+        "SELECT chat_id, expires_at FROM telegram_browser_links WHERE browser_token_hash = %s",
+        (telegram_token_hash(browser_token),),
+    ).fetchone()
+    if link is None:
+        raise HTTPException(401, detail="Liên kết Telegram không tồn tại.")
+    expired = link["chat_id"] is None and (
+        link["expires_at"] is None or link["expires_at"] <= datetime.now(timezone.utc)
+    )
+    return {"linked": link["chat_id"] is not None, "expired": expired}
+
+
+@app.get("/api/v1/telegram/subscriptions")
+def telegram_subscriptions(db: Database, authorization: Annotated[str | None, Header()] = None):
+    chat_id = linked_telegram_chat(db, authorization)
+    rows = db.execute(
+        "SELECT mpn FROM telegram_subscriptions WHERE chat_id = %s ORDER BY mpn",
+        (chat_id,),
+    ).fetchall()
+    return {"mpns": [row["mpn"] for row in rows]}
+
+
+@app.put("/api/v1/telegram/subscriptions/{mpn}")
+def follow_component(
+    mpn: str, db: Database, authorization: Annotated[str | None, Header()] = None,
+):
+    normalized_mpn = mpn.strip().upper()
+    chat_id = linked_telegram_chat(db, authorization)
+    exists = db.execute(
+        "SELECT EXISTS (SELECT 1 FROM market_unit_observations WHERE mpn = %s)",
+        (normalized_mpn,),
+    ).fetchone()["exists"]
+    if not exists:
+        raise HTTPException(404, detail="Chưa có dữ liệu cho mã linh kiện này.")
+    db.execute(
+        "INSERT INTO telegram_subscriptions (chat_id, mpn) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+        (chat_id, normalized_mpn),
+    )
+    db.commit()
+    return {"mpn": normalized_mpn, "following": True}
+
+
+@app.delete("/api/v1/telegram/subscriptions/{mpn}")
+def unfollow_component(
+    mpn: str, db: Database, authorization: Annotated[str | None, Header()] = None,
+):
+    chat_id = linked_telegram_chat(db, authorization)
+    normalized_mpn = mpn.strip().upper()
+    db.execute(
+        "DELETE FROM telegram_subscriptions WHERE chat_id = %s AND mpn = %s",
+        (chat_id, normalized_mpn),
+    )
+    db.commit()
+    return {"mpn": normalized_mpn, "following": False}
 
 
 class WorkerUptime(BaseModel):

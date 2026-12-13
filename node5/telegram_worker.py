@@ -1,3 +1,4 @@
+import hashlib
 import os
 import re
 import time
@@ -17,11 +18,45 @@ def send_message(client: httpx.Client, endpoint: str, chat_id: str, text: str) -
         return False
 
 
-def handle_command(db, client: httpx.Client, endpoint: str, chat_id: str, text: str) -> None:
+def handle_command(
+    db, client: httpx.Client, endpoint: str, chat_id: str, text: str, chat_type: str = "private"
+) -> None:
     parts = text.strip().split()
     command = parts[0].split("@", 1)[0].lower() if parts else ""
 
     if command in ("/start", "/help"):
+        if command == "/start" and len(parts) == 2 and parts[1].startswith("link_"):
+            token = parts[1][5:]
+            if chat_type != "private":
+                send_message(client, endpoint, chat_id, "Hãy mở liên kết trong chat riêng với bot để kết nối web.")
+                return
+            if not re.fullmatch(r"[a-f0-9]{64}", token):
+                send_message(client, endpoint, chat_id, "Liên kết không hợp lệ hoặc đã hết hạn. Hãy tạo liên kết mới trên web.")
+                return
+            token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+            linked = db.execute(
+                """
+                UPDATE telegram_browser_links
+                SET chat_id = %s, linked_at = now(), expires_at = NULL
+                WHERE token_hash = %s AND chat_id IS NULL AND expires_at > now()
+                RETURNING token_hash
+                """,
+                (chat_id, token_hash),
+            ).fetchone()
+            if linked:
+                send_message(client, endpoint, chat_id, "Đã kết nối Telegram với trang web. Quay lại web để theo dõi linh kiện.")
+                return
+            existing = db.execute(
+                "SELECT chat_id, expires_at FROM telegram_browser_links WHERE token_hash = %s",
+                (token_hash,),
+            ).fetchone()
+            if existing and existing["chat_id"] == chat_id:
+                send_message(client, endpoint, chat_id, "Web này đã được kết nối với Telegram. Bạn có thể quay lại web để chọn mã theo dõi.")
+            elif existing and existing["chat_id"] is None and existing["expires_at"]:
+                send_message(client, endpoint, chat_id, "Liên kết đã hết hạn. Hãy tạo liên kết mới trên web.")
+            else:
+                send_message(client, endpoint, chat_id, "Liên kết không hợp lệ hoặc đã được dùng trên tài khoản Telegram khác.")
+            return
         send_message(
             client,
             endpoint,
@@ -93,7 +128,7 @@ def process_updates(db, client: httpx.Client, endpoint: str, token: str) -> None
         chat = message.get("chat") or {}
         text = message.get("text")
         if chat.get("id") is not None and isinstance(text, str) and text.startswith("/"):
-            handle_command(db, client, endpoint, str(chat["id"]), text)
+            handle_command(db, client, endpoint, str(chat["id"]), text, str(chat.get("type", "private")))
         db.execute(
             """
             INSERT INTO telegram_bot_state (id, last_update_id)

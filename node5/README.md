@@ -83,6 +83,23 @@ Người dùng có thể tự đăng ký nhận cảnh báo trong bot. Mỗi ng�
 3. Dùng `/list` để xem mã đang theo dõi hoặc `/unwatch RTX5090` để bỏ theo dõi.
 4. Worker nhận các lệnh và gửi cảnh báo khi có bản ghi ingest mới làm vượt ngưỡng.
 
+Trên web, người dùng có thể bấm **Kết nối Telegram** một lần, mở bot và bấm **Start**. Sau khi trang báo đã kết nối, bấm **Theo dõi mã này** tại MPN muốn nhận cảnh báo. Bấm lại nút để bỏ theo dõi. Web dùng một mã liên kết ngẫu nhiên lưu trong trình duyệt; API không yêu cầu người dùng nhập `chat_id`. Liên kết chưa hoàn tất hết hạn sau 15 phút.
+
+Với database đã tồn tại, áp dụng migration mới trước khi dựng API:
+
+```bash
+cd ~/linux-cuoiky/linux-cuoiky/node5
+sudo docker compose exec -T db psql -v ON_ERROR_STOP=1 -U market -d market < migrations/012_telegram_browser_links.sql
+```
+
+Trong `.env`, có thể đặt tên bot để tạo đúng deep link (mặc định là `KyvyLinhKienAlertBot`):
+
+```dotenv
+TELEGRAM_BOT_USERNAME=KyvyLinhKienAlertBot
+```
+
+Sau đó build lại `api`, `telegram-worker` và PWA để bật luồng liên kết từ web. Giữ `telegram-worker` chạy với profile `telegram` để nhận lệnh `/start link_...` và gửi cảnh báo.
+
 Ngưỡng cảnh báo hiện tại: tồn kho theo ngưỡng của nhóm linh kiện hoặc giảm hơn 50% so với trung bình 7 ngày; số cửa hàng còn hàng của nhóm PC không quá 2 hoặc giảm hơn 50% so với trung bình 7 ngày; giá thay đổi ít nhất 10% so với mốc gần nhất trong 24 giờ–7 ngày. Cảnh báo dự báo cạn kho trong 7 ngày cũng được gửi nếu P3 trả về phân tích tương ứng.
 
 Trên VM đã có database, áp dụng migration mới (không cần xóa volume):

@@ -21,6 +21,7 @@ export default defineConfig({
     server: {
       proxy: {
         "/api/v1/market/": "http://127.0.0.1:8000",
+        "/api/v1/telegram/": "http://127.0.0.1:8000",
         "/ai/forecast": "http://127.0.0.1:8000",
         "/api/v1/ai/map-mpn": "http://127.0.0.1:8000",
       },
@@ -41,6 +42,10 @@ export default defineConfig({
           runtimeCaching: [
             {
               urlPattern: ({ url }) => url.pathname.startsWith("/api/v1/market/"),
+              handler: "NetworkOnly",
+            },
+            {
+              urlPattern: ({ url }) => url.pathname.startsWith("/api/v1/telegram/"),
               handler: "NetworkOnly",
             },
             {

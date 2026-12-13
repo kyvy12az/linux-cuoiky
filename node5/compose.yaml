@@ -21,6 +21,7 @@ services:
       - ./migrations/009_pc_shops_in_stock.sql:/docker-entrypoint-initdb.d/100-pc-shops-in-stock.sql:ro
       - ./migrations/010_telegram_subscriptions.sql:/docker-entrypoint-initdb.d/110-telegram-subscriptions.sql:ro
       - ./migrations/011_pc_inventory_alert_columns.sql:/docker-entrypoint-initdb.d/120-pc-inventory-alert-columns.sql:ro
+      - ./migrations/012_telegram_browser_links.sql:/docker-entrypoint-initdb.d/130-telegram-browser-links.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U market -d market"]
       interval: 3s
@@ -31,6 +32,8 @@ services:
     restart: unless-stopped
     environment:
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-KyvyLinhKienAlertBot}
       P4_WORKER_URL: ${P4_WORKER_URL:-}
       P4_WORKER_API_KEY: ${P4_WORKER_API_KEY:-}
       P4_FORECAST_ENABLED: ${P4_FORECAST_ENABLED:-true}

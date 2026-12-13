@@ -22,6 +22,7 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { COMPONENT_GROUPS, ComponentCatalog, loadCatalog } from "@/components/component-catalog";
+import { TelegramFollowControl } from "@/components/telegram-follow-control";
 import { Input } from "@/components/ui/input";
 import { usePwa } from "@/hooks/use-pwa";
 import { compareForecast, loadForecast, loadSavedForecasts, type ForecastResult, type SavedForecast } from "@/lib/forecast";
@@ -324,6 +325,8 @@ export function MarketDashboard() {
             </form>
           </div>
         </section>
+
+        {currentMpn && !IS_MOCK_MODE && <TelegramFollowControl key={currentMpn} mpn={currentMpn} />}
 
         <section className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
           <fieldset className="min-w-0">
