@@ -41,6 +41,18 @@ import {
 
 const DEFAULT_MPN = "";
 const PERIODS = [7, 14, 30] as const;
+
+function mpnFromUrl() {
+  return new URLSearchParams(window.location.search).get("mpn")?.trim().toUpperCase() ?? "";
+}
+
+function setMpnInUrl(mpn: string) {
+  const url = new URL(window.location.href);
+  if (mpn) url.searchParams.set("mpn", mpn);
+  else url.searchParams.delete("mpn");
+  window.history.pushState({ ...window.history.state, mpn }, "", url);
+}
+
 const PRICE_TICK_FORMAT = new Intl.NumberFormat("vi-VN", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 4,
@@ -75,6 +87,18 @@ export function MarketDashboard() {
   const [errorMessage, setErrorMessage] = useState("");
   const [retryCount, setRetryCount] = useState(0);
   const { isOnline, canInstall, showIosInstructions, installApp } = usePwa();
+
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const mpn = mpnFromUrl();
+      setDraftMpn(mpn);
+      setCurrentMpn(mpn);
+      setPage("dashboard");
+    };
+    syncFromUrl();
+    window.addEventListener("popstate", syncFromUrl);
+    return () => window.removeEventListener("popstate", syncFromUrl);
+  }, []);
 
   useEffect(() => {
     const query = draftMpn.trim();
@@ -166,8 +190,10 @@ export function MarketDashboard() {
   }
 
   function openComponent(mpn: string, selectedRegion?: string) {
-    setDraftMpn(mpn);
-    setCurrentMpn(mpn);
+    const normalizedMpn = mpn.trim().toUpperCase();
+    setDraftMpn(normalizedMpn);
+    setCurrentMpn(normalizedMpn);
+    if (mpnFromUrl() !== normalizedMpn) setMpnInUrl(normalizedMpn);
     setSearchOpen(false);
     setSuggestions([]);
     if (selectedRegion) setRegion(selectedRegion);
@@ -233,12 +259,9 @@ export function MarketDashboard() {
         <main className="min-w-0 space-y-5 px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
           {page === "workers" ? <WorkerUptimePanel /> : page === "catalog" ? (
             <ComponentCatalog onSelect={(mpn) => {
-              setDraftMpn(mpn);
-              setCurrentMpn(mpn);
+              openComponent(mpn);
               setRegion("ALL");
               setDays(30);
-              setRetryCount((count) => count + 1);
-              setPage("dashboard");
             }} />
           ) : (
             <>
