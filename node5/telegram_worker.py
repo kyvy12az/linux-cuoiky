@@ -30,7 +30,9 @@ def handle_command(
             if chat_type != "private":
                 send_message(client, endpoint, chat_id, "Hãy mở liên kết trong chat riêng với bot để kết nối web.")
                 return
-            if not re.fullmatch(r"[a-f0-9]{64}", token):
+            # "link_" + 58 hex characters stays within Telegram's 64-char
+            # deep-link start payload limit.
+            if not re.fullmatch(r"[a-f0-9]{58}", token):
                 send_message(client, endpoint, chat_id, "Liên kết không hợp lệ hoặc đã hết hạn. Hãy tạo liên kết mới trên web.")
                 return
             token_hash = hashlib.sha256(token.encode("ascii")).hexdigest()

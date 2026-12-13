@@ -162,7 +162,9 @@ def create_telegram_link(request: TelegramLinkRequest, db: Database):
     db.execute(
         "DELETE FROM telegram_browser_links WHERE chat_id IS NULL AND expires_at < now() - interval '1 day'"
     )
-    start_token = secrets.token_hex(32)
+    # Telegram deep-link start payloads are limited to 64 characters. The
+    # "link_" prefix is 5 chars, so use a 58-char hex token (63 total).
+    start_token = secrets.token_hex(29)
     db.execute(
         """
         INSERT INTO telegram_browser_links (token_hash, browser_token_hash, created_at, expires_at)
