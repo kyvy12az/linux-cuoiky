@@ -151,24 +151,25 @@ export function ComponentCatalog({ onSelect }: { onSelect: (mpn: string) => void
           {visible.map((item) => (
             <li key={item.mpn}>
               <button type="button" onClick={() => onSelect(item.mpn)}
-                className="flex h-full w-full flex-col gap-2 rounded-lg border border-border bg-card p-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
-                <span className="grid h-28 w-full place-items-center overflow-hidden rounded-md bg-muted text-muted-foreground">
-                  {item.image_url?.startsWith("https://")
+                className="flex h-full w-full flex-col overflow-hidden rounded-lg border border-border bg-card text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">
+                <span className="grid h-52 w-full shrink-0 place-items-center overflow-hidden border-b bg-white p-4 text-muted-foreground">
+                  {item.image_url && /^https?:\/\//i.test(item.image_url)
                     ? <ProductImage key={item.image_url} imageUrl={item.image_url} />
-                    : <Cpu aria-hidden="true" className="size-12" />}
+                    : <Cpu aria-hidden="true" className="size-16" />}
                 </span>
-                <span className="break-words font-semibold">{item.name || item.mpn}</span>
-                <span className="break-all font-mono text-sm">{item.mpn}</span>
-                {(item.category || item.component_group) && <span className="text-sm text-muted-foreground">
-                  {item.category || (item.component_group && COMPONENT_GROUPS[item.component_group])}
-                </span>}
-                <span className="text-sm">{item.regions.join(", ")} · {item.observation_count} bản ghi</span>
-                <span className="text-xs text-muted-foreground">
-                  <time dateTime={item.last_collected_at}>{collectedTime.format(new Date(item.last_collected_at))}</time>
+                <span className="flex w-full flex-1 flex-col items-start gap-2 p-4">
+                  {(item.category || item.component_group) && <span className="text-sm font-semibold text-emerald-800">
+                    {item.category || (item.component_group && COMPONENT_GROUPS[item.component_group])}
+                  </span>}
+                  <span className="line-clamp-2 break-words text-lg font-semibold">{item.name || item.mpn}</span>
+                  <span className="break-all font-mono text-sm text-muted-foreground">{item.mpn}</span>
+                  <span className="text-sm text-muted-foreground">
+                    {item.regions.join(", ")} · {item.observation_count} bản ghi · <time dateTime={item.last_collected_at}>{collectedTime.format(new Date(item.last_collected_at))}</time>
+                  </span>
+                  {item.latest_price_usd !== undefined && <span className="mt-1 text-lg font-bold">{currency.format(item.latest_price_usd)}</span>}
+                  {item.min_price_usd !== undefined && <span className="text-sm text-muted-foreground">Giá thấp nhất: {currency.format(item.min_price_usd)}</span>}
+                  {item.alert && <span className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-800">Cảnh báo tồn kho</span>}
                 </span>
-                {item.latest_price_usd !== undefined && <span className="text-sm">Mới nhất: {currency.format(item.latest_price_usd)}</span>}
-                {item.min_price_usd !== undefined && <span className="text-sm">Thấp nhất: {currency.format(item.min_price_usd)}</span>}
-                {item.alert && <span className="rounded bg-red-100 px-2 py-0.5 text-xs text-red-800">Cảnh báo tồn kho</span>}
               </button>
             </li>
           ))}
